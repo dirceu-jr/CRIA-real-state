@@ -1,28 +1,40 @@
 import osmnx as ox
 import geopandas as gpd
 import numpy as np
+import h3
 from scipy.spatial import cKDTree
+from shapely.geometry import Polygon, mapping
 import folium
 from folium.plugins import HeatMap
+import branca.colormap as cm
 
-# 1. DEFINIÇÃO DA ÁREA DE ESTUDO
-# Usaremos um bairro compacto como exemplo para execução rápida e precisa
+# ==============================================================================
+# 1. DEFINIÇÃO DA ÁREA DE ESTUDO E RESOLUÇÃO H3
+# ==============================================================================
+# Local de estudo (bairro ou município)
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 
-# Baixa o polígono do bairro em coordenadas WGS84 (EPSG 4326)
+# Resoluções do Uber H3:
+# - Resolução 8: aresta ~461m (área ~0.74 km²) - Ideal para visão macro municipal
+# - Resolução 9: aresta ~174m (área ~0.10 km²) - Padrão de mercado para caminhabilidade e bairros
+# - Resolução 10: aresta ~65m (área ~0.015 km²) - Hiper-local (quarteirão a quarteirão)
+H3_RESOLUTION = 10
+
+print(f"Buscando polígono para: '{place_name}'...")
 boundary_gdf = ox.geocode_to_gdf(place_name)
 polygon_wgs84 = boundary_gdf.geometry.iloc[0]
 
-# Estima automaticamente o melhor fuso UTM métrico para cálculo de distâncias euclidianas precisas
+# Estima automaticamente o melhor fuso UTM métrico para distâncias euclidianas precisas
 target_crs = boundary_gdf.estimate_utm_crs()
 boundary_proj = boundary_gdf.to_crs(target_crs)
 polygon_proj = boundary_proj.geometry.iloc[0]
 
-print(f"Área selecionada: '{place_name}'")
 print(f"Sistema de coordenadas métrico adotado: {target_crs}")
 
+# ==============================================================================
 # 2. EXTRAÇÃO DE AMENIDADES VIA OVERPASS API (OSMnx)
-# Dicionário de tags com pesos atribuídos ao score de atratividade
+# ==============================================================================
+# Dicionário de tags e pesos para o cálculo do Índice de Atratividade
 amenity_weights = {
     "transporte": {"tags": {"highway": ["bus_stop", "platform"], "amenity": "bus_station"}, "weight": 3.5, "decay_m": 400},
     "parques": {"tags": {"leisure": ["park", "garden", "pitch"]}, "weight": 2.5, "decay_m": 500},
@@ -34,97 +46,199 @@ amenity_weights = {
 
 amenity_trees = {}
 
+print("Extraindo amenidades urbanas do OpenStreetMap...")
 for name, config in amenity_weights.items():
     try:
-        # Baixa os elementos geográficos dentro do limite definido (OSM Overpass requer WGS84)
+        # Overpass API requer polígono em coordenadas WGS84
         gdf = ox.features_from_polygon(polygon_wgs84, tags=config["tags"])
         if not gdf.empty:
-            # Projeta para metros e reduz geometrias (polígonos/linhas) para centroides
             gdf_proj = gdf.to_crs(target_crs)
             centroids = gdf_proj.geometry.centroid
             coords = np.array([[pt.x, pt.y] for pt in centroids if not (np.isnan(pt.x) or np.isnan(pt.y))])
             
             if len(coords) > 0:
-                # Indexa as coordenadas em KD-Tree para busca ultrarrápida de vizinho mais próximo
                 amenity_trees[name] = {
                     "tree": cKDTree(coords),
                     "weight": config["weight"],
                     "decay_m": config["decay_m"]
                 }
-                print(f"Encontrados {len(coords)} registros de '{name}'.")
+                print(f"  • {name.capitalize()}: {len(coords)} registros encontrados.")
             else:
-                print(f"Nenhum ponto válido para '{name}'.")
+                print(f"  • {name.capitalize()}: Nenhum ponto válido após projeção.")
         else:
-            print(f"Nenhum registro encontrado para '{name}'.")
+            print(f"  • {name.capitalize()}: Nenhum registro encontrado.")
     except Exception as e:
-        print(f"Aviso para {name}: {e}")
+        print(f"  • {name.capitalize()}: Aviso na extração ({e})")
 
-# 3. GERAÇÃO DA GRADE REGULAR DE PONTOS (GRID)
-minx, miny, maxx, maxy = polygon_proj.bounds
-grid_step = 50  # Resolução da grade: um ponto a cada 50 metros
+# ==============================================================================
+# 3. GERAÇÃO DA MALHA HEXAGONAL DISCRETA UBER H3
+# ==============================================================================
+print(f"Gerando malha hexagonal Uber H3 (Resolução {H3_RESOLUTION})...")
 
-x_coords = np.arange(minx, maxx, grid_step)
-y_coords = np.arange(miny, maxy, grid_step)
-xx, yy = np.meshgrid(x_coords, y_coords)
-grid_points = np.vstack([xx.ravel(), yy.ravel()]).T
+h3_shape = h3.geo_to_h3shape(mapping(polygon_wgs84))
+hex_cells = list(h3.polygon_to_cells(h3_shape, res=H3_RESOLUTION))
 
-# Filtra apenas pontos contidos estritamente dentro do polígono do bairro
-pts_geom = gpd.points_from_xy(grid_points[:, 0], grid_points[:, 1], crs=target_crs)
-mask = pts_geom.within(polygon_proj)
-valid_points = grid_points[mask]
+# Fallback caso o polígono seja menor que a célula da resolução escolhida
+if len(hex_cells) == 0:
+    centroid_latlng = (polygon_wgs84.centroid.y, polygon_wgs84.centroid.x)
+    hex_cells = [h3.latlng_to_cell(centroid_latlng[0], centroid_latlng[1], res=H3_RESOLUTION)]
 
-print(f"Grade gerada com {len(valid_points)} pontos de análise.")
+print(f"Total de hexágonos H3 gerados: {len(hex_cells)}")
 
-if len(valid_points) == 0:
-    raise ValueError("Nenhum ponto gerado dentro do polígono. Verifique as dimensões da grade.")
+# Obtém centroides de cada célula H3 para cálculo de distâncias métricas
+centers_latlng = [h3.cell_to_latlng(c) for c in hex_cells]
+centers_wgs84 = gpd.points_from_xy(
+    [p[1] for p in centers_latlng], 
+    [p[0] for p in centers_latlng], 
+    crs=4326
+)
+centers_proj = centers_wgs84.to_crs(target_crs)
+coords_proj = np.array([[pt.x, pt.y] for pt in centers_proj])
 
+# ==============================================================================
 # 4. CÁLCULO DO SCORE DE ATRATIVIDADE COM DECAIMENTO EXPONENCIAL
-# I(x) = sum(peso * exp(-distancia / raio_de_decaimento))
-total_scores = np.zeros(len(valid_points))
+# ==============================================================================
+print("Calculando distâncias euclidianas e score de atratividade...")
+total_scores = np.zeros(len(hex_cells))
+cell_distances = {name: [] for name in amenity_weights.keys()}
 
-for name, data in amenity_trees.items():
-    # Consulta a distância até o ponto de interesse mais próximo para cada célula da grade
-    dists, _ = data["tree"].query(valid_points, k=1)
-    
-    # Decaimento contínuo: quanto maior a distância, menor a pontuação
-    score_component = data["weight"] * np.exp(-dists / data["decay_m"])
-    total_scores += score_component
+for name, config in amenity_weights.items():
+    if name in amenity_trees:
+        tree = amenity_trees[name]["tree"]
+        dists, _ = tree.query(coords_proj, k=1)
+        score_component = config["weight"] * np.exp(-dists / config["decay_m"])
+        total_scores += score_component
+        cell_distances[name] = [f"{int(d)} m" for d in dists]
+    else:
+        cell_distances[name] = ["N/A" for _ in range(len(hex_cells))]
 
-# Normalização de 0 a 100 com proteção contra divisão por zero
+# Normalização de 0 a 100
 score_span = total_scores.max() - total_scores.min()
 if score_span > 0:
     normalized_scores = 100 * (total_scores - total_scores.min()) / score_span
 else:
     normalized_scores = np.full_like(total_scores, 50.0)
 
-# 5. CONVERSÃO PARA COORDENADAS GEOGRÁFICAS (LAT/LON) E CRIAÇÃO DO MAPA INTERATIVO
-grid_gdf = gpd.GeoDataFrame(
-    {"score": normalized_scores},
-    geometry=gpd.points_from_xy(valid_points[:, 0], valid_points[:, 1], crs=target_crs)
-)
-# Reprojeta de volta para WGS84 (EPSG 4326) exigido pelo Leaflet/Folium
-grid_wgs84 = grid_gdf.to_crs(4326)
+# ==============================================================================
+# 5. CONSTRUÇÃO DO GEODATAFRAME H3 E MAPA INTERATIVO (FOLIUM)
+# ==============================================================================
+print("Construindo polígonos dos hexágonos e mapa interativo...")
 
-heat_data = [
-    [point.y, point.x, float(score)] 
-    for point, score in zip(grid_wgs84.geometry, grid_wgs84["score"])
-    if not np.isnan(score)
-]
+# Converte cada hexágono em polígono Shapely (Lng, Lat)
+hex_polygons = []
+for cell in hex_cells:
+    boundary = h3.cell_to_boundary(cell)
+    # boundary retorna (lat, lng); shapely requer (lng, lat)
+    poly = Polygon([[lng, lat] for lat, lng in boundary])
+    hex_polygons.append(poly)
 
-# Centroide do mapa
+# Cria o GeoDataFrame completo
+h3_gdf = gpd.GeoDataFrame({
+    "h3_id": hex_cells,
+    "score": np.round(normalized_scores, 1),
+    "dist_transporte": cell_distances["transporte"],
+    "dist_parques": cell_distances["parques"],
+    "dist_mercados": cell_distances["mercados"],
+    "dist_restaurantes_cafes": cell_distances["restaurantes_cafes"],
+    "dist_saude": cell_distances["saude"],
+    "dist_educacao": cell_distances["educacao"],
+}, geometry=hex_polygons, crs=4326)
+
+# Mapa centralizado (sem tiles padrão para não criar opção no seletor de camadas)
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
-m = folium.Map(location=[centroid_wgs84.y, centroid_wgs84.x], zoom_start=15, tiles="OpenStreetMap")
+m = folium.Map(
+    location=[centroid_wgs84.y, centroid_wgs84.x], 
+    zoom_start=15, 
+    tiles=None
+)
 
-# Camada de HeatMap ponderada pelo score calculado
-HeatMap(
-    heat_data,
-    radius=18,
-    blur=14,
-    max_zoom=16,
-    gradient={0.2: "blue", 0.4: "lime", 0.7: "yellow", 1.0: "red"}
+# Adiciona o basemap fixo em segundo plano (control=False remove a opção do menu de camadas)
+cartodb_key = "cb1_28w3_1_91e338b49cc6497d9db8b8f6"
+tiles_url = f"https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r}}.png?key={cartodb_key}"
+folium.TileLayer(
+    tiles=tiles_url,
+    attr=" ",
+    control=False  # Não exibe a opção de basemap no controle de camadas
 ).add_to(m)
 
-# Salva arquivo interativo HTML
+# Oculta completamente a caixa de atribuições do Leaflet (canto inferior direito)
+m.get_root().html.add_child(folium.Element(
+    "<style>.leaflet-control-attribution { display: none !important; }</style>"
+))
+
+# Escala de cores profissional (Azul -> Verde -> Amarelo -> Laranja -> Vermelho)
+colormap = cm.LinearColormap(
+    colors=["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"],
+    vmin=0, 
+    vmax=100
+)
+colormap.caption = "CRIA Inteligência Imobiliária - Índice de Atratividade H3 (0 a 100)"
+colormap.add_to(m)
+
+# 1. Camada de Hexágonos H3 Interativos
+hex_group = folium.FeatureGroup(name="Malha Hexagonal H3 (Uber)", show=True)
+
+folium.GeoJson(
+    h3_gdf,
+    style_function=lambda feature: {
+        "fillColor": colormap(feature["properties"]["score"]),
+        "color": "#333333",
+        "weight": 1.2,
+        "fillOpacity": 0.60,
+    },
+    highlight_function=lambda feature: {
+        "fillColor": colormap(feature["properties"]["score"]),
+        "color": "#ffffff",
+        "weight": 3,
+        "fillOpacity": 0.85,
+    },
+    tooltip=folium.GeoJsonTooltip(
+        fields=[
+            "h3_id", 
+            "score", 
+            "dist_transporte", 
+            "dist_parques", 
+            "dist_mercados", 
+            "dist_restaurantes_cafes", 
+            "dist_saude", 
+            "dist_educacao"
+        ],
+        aliases=[
+            "ID Célula H3:", 
+            "Score de Atratividade:", 
+            "Transporte mais próximo:", 
+            "Parque / Praça:", 
+            "Mercado:", 
+            "Restaurante / Café:", 
+            "Saúde / Farmácia:", 
+            "Escola / Educação:"
+        ],
+        localize=True,
+        sticky=True,
+    ),
+).add_to(hex_group)
+hex_group.add_to(m)
+
+# 2. Camada opcional de HeatMap contínuo
+heatmap_group = folium.FeatureGroup(name="Mapa de Calor Contínuo (HeatMap)", show=False)
+heat_data = [
+    [lat, lng, float(score)]
+    for (lat, lng), score in zip(centers_latlng, normalized_scores)
+]
+HeatMap(
+    heat_data,
+    radius=22,
+    blur=15,
+    max_zoom=16,
+    gradient={0.2: "#2b83ba", 0.4: "#abdda4", 0.7: "#fdae61", 1.0: "#d7191c"}
+).add_to(heatmap_group)
+heatmap_group.add_to(m)
+
+# Controle interativo de camadas
+folium.LayerControl(collapsed=False).add_to(m)
+
+# Salva arquivo HTML interativo
 output_file = "mapa_atratividade_osm.html"
 m.save(output_file)
-print(f"Mapa gerado com sucesso: '{output_file}'")
+print(f"\n[SUCESSO] Mapa H3 interativo gerado em: '{output_file}'")
+

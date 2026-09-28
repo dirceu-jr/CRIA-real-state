@@ -43,7 +43,7 @@ Para cada coordenada ou hexágono da cidade (ex: usando a malha hexagonal Uber H
 ## Pré-requisitos
 
 ```bash
-pip install osmnx geopandas numpy scipy folium matplotlib
+pip install osmnx geopandas numpy scipy folium matplotlib h3
 ```
 
 ## Executando
