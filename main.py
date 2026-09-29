@@ -55,15 +55,79 @@ print(f"Área total de análise: {area_km2:.1f} km²")
 print(f"Sistema de coordenadas métrico adotado: {target_crs}")
 
 # ==============================================================================
-# 2. EXTRAÇÃO DE AMENIDADES VIA ARQUIVO LOCAL PBF (GEOFABRIK)
+# 2. PERFIS DE CLIENTES E EXTRAÇÃO DE AMENIDADES VIA PBF (GEOFABRIK)
 # ==============================================================================
-amenity_weights = {
-    "transporte": {"weight": 3.5, "decay_m": 400},
-    "parques": {"weight": 2.5, "decay_m": 500},
-    "restaurantes_cafes": {"weight": 2.0, "decay_m": 350},
-    "mercados": {"weight": 2.5, "decay_m": 500},
-    "saude": {"weight": 2.0, "decay_m": 450},
-    "educacao": {"weight": 2.0, "decay_m": 600},
+CUSTOMER_PROFILES = {
+    "geral": {
+        "name": "Geral",
+        "description": "Geral (Equilibrado)",
+        "label": "Índice de Atratividade (0 a 100)",
+        "icon": "⚖️",
+        "weights": {
+            "transporte": {"weight": 3.0, "decay_m": 500},
+            "parques": {"weight": 2.5, "decay_m": 600},
+            "restaurantes_cafes": {"weight": 2.0, "decay_m": 400},
+            "mercados": {"weight": 2.5, "decay_m": 600},
+            "saude": {"weight": 2.0, "decay_m": 500},
+            "educacao": {"weight": 2.0, "decay_m": 700},
+        }
+    },
+    "familia": {
+        "name": "Família",
+        "description": "Família com Filhos",
+        "label": "Índice Família (0 a 100)",
+        "icon": "👨‍👩‍👧‍👦",
+        "weights": {
+            "educacao": {"weight": 4.5, "decay_m": 900},
+            "parques": {"weight": 3.5, "decay_m": 800},
+            "saude": {"weight": 2.5, "decay_m": 700},
+            "mercados": {"weight": 2.0, "decay_m": 600},
+            "transporte": {"weight": 1.0, "decay_m": 500},
+            "restaurantes_cafes": {"weight": 0.5, "decay_m": 400},
+        }
+    },
+    "jovem": {
+        "name": "Jovem Profissional",
+        "description": "Jovem Profissional",
+        "label": "Índice Jovem Profissional (0 a 100)",
+        "icon": "🚀",
+        "weights": {
+            "transporte": {"weight": 4.0, "decay_m": 500},
+            "restaurantes_cafes": {"weight": 3.5, "decay_m": 400},
+            "mercados": {"weight": 2.5, "decay_m": 500},
+            "parques": {"weight": 1.5, "decay_m": 600},
+            "saude": {"weight": 0.5, "decay_m": 500},
+            "educacao": {"weight": 0.0, "decay_m": 500},
+        }
+    },
+    "melhor_idade": {
+        "name": "Melhor Idade",
+        "description": "Melhor Idade / Aposentados",
+        "label": "Índice Melhor Idade (0 a 100)",
+        "icon": "🌿",
+        "weights": {
+            "saude": {"weight": 4.5, "decay_m": 500},
+            "parques": {"weight": 3.5, "decay_m": 600},
+            "mercados": {"weight": 3.0, "decay_m": 500},
+            "transporte": {"weight": 1.0, "decay_m": 400},
+            "restaurantes_cafes": {"weight": 0.5, "decay_m": 400},
+            "educacao": {"weight": 0.0, "decay_m": 500},
+        }
+    },
+    "investidor": {
+        "name": "Investidor",
+        "description": "Investidor / Locação",
+        "label": "Índice Investidor (0 a 100)",
+        "icon": "📈",
+        "weights": {
+            "transporte": {"weight": 4.0, "decay_m": 500},
+            "mercados": {"weight": 2.5, "decay_m": 500},
+            "educacao": {"weight": 2.5, "decay_m": 800},
+            "restaurantes_cafes": {"weight": 2.0, "decay_m": 400},
+            "saude": {"weight": 1.0, "decay_m": 500},
+            "parques": {"weight": 0.5, "decay_m": 600},
+        }
+    }
 }
 
 def parse_hstore(text):
@@ -161,11 +225,7 @@ for name, filter_mask in category_filters.items():
         cat_proj = cat_gdf.to_crs(target_crs)
         coords = np.array([[pt.x, pt.y] for pt in cat_proj.geometry])
         if len(coords) > 0:
-            amenity_trees[name] = {
-                "tree": cKDTree(coords),
-                "weight": amenity_weights[name]["weight"],
-                "decay_m": amenity_weights[name]["decay_m"]
-            }
+            amenity_trees[name] = cKDTree(coords)
             print(f"  • {name.capitalize()}: {len(coords)} registros encontrados.")
         else:
             print(f"  • {name.capitalize()}: Nenhum ponto válido após projeção.")
@@ -198,28 +258,40 @@ centers_proj = centers_wgs84.to_crs(target_crs)
 coords_proj = np.array([[pt.x, pt.y] for pt in centers_proj])
 
 # ==============================================================================
-# 4. CÁLCULO DO SCORE DE ATRATIVIDADE COM DECAIMENTO EXPONENCIAL
+# 4. CÁLCULO DO SCORE DE ATRATIVIDADE COM DECAIMENTO EXPONENCIAL POR PERFIL
 # ==============================================================================
-print("Calculando distâncias euclidianas e score de atratividade...")
-total_scores = np.zeros(len(hex_cells))
-cell_distances = {name: [] for name in amenity_weights.keys()}
+print("Calculando distâncias euclidianas e scores por perfil de cliente...")
+category_dists = {}
+cell_distances = {}
 
-for name, config in amenity_weights.items():
+for name in category_filters.keys():
     if name in amenity_trees:
-        tree = amenity_trees[name]["tree"]
+        tree = amenity_trees[name]
         dists, _ = tree.query(coords_proj, k=1)
-        score_component = config["weight"] * np.exp(-dists / config["decay_m"])
-        total_scores += score_component
+        category_dists[name] = dists
         cell_distances[name] = [f"{int(d)} m" for d in dists]
     else:
+        category_dists[name] = np.full(len(hex_cells), 99999.0)
         cell_distances[name] = ["N/A" for _ in range(len(hex_cells))]
 
-# Normalização de 0 a 100
-score_span = total_scores.max() - total_scores.min()
-if score_span > 0:
-    normalized_scores = 100 * (total_scores - total_scores.min()) / score_span
-else:
-    normalized_scores = np.full_like(total_scores, 50.0)
+# Calcula o score de atratividade normalizado (0 a 100) para cada perfil
+profile_scores = {}
+for p_key, p_cfg in CUSTOMER_PROFILES.items():
+    raw_score = np.zeros(len(hex_cells))
+    for cat_name, cat_params in p_cfg["weights"].items():
+        if cat_name in category_dists and cat_params["weight"] > 0:
+            d = category_dists[cat_name]
+            raw_score += cat_params["weight"] * np.exp(-d / cat_params["decay_m"])
+    
+    score_span = raw_score.max() - raw_score.min()
+    if score_span > 0:
+        norm = 100.0 * (raw_score - raw_score.min()) / score_span
+    else:
+        norm = np.full_like(raw_score, 50.0)
+    profile_scores[p_key] = np.round(norm, 1)
+
+default_profile = "geral"
+normalized_scores = profile_scores[default_profile]
 
 # ==============================================================================
 # 5. CONSTRUÇÃO DO GEODATAFRAME H3 E MAPA INTERATIVO (FOLIUM)
@@ -234,17 +306,19 @@ for cell in hex_cells:
     poly = Polygon([[lng, lat] for lat, lng in boundary])
     hex_polygons.append(poly)
 
-# Cria o GeoDataFrame completo
-h3_gdf = gpd.GeoDataFrame({
+# Cria o GeoDataFrame completo com suporte a múltiplos perfis
+gdf_data = {
     "h3_id": hex_cells,
-    "score": np.round(normalized_scores, 1),
-    "dist_transporte": cell_distances["transporte"],
-    "dist_parques": cell_distances["parques"],
-    "dist_mercados": cell_distances["mercados"],
-    "dist_restaurantes_cafes": cell_distances["restaurantes_cafes"],
-    "dist_saude": cell_distances["saude"],
-    "dist_educacao": cell_distances["educacao"],
-}, geometry=hex_polygons, crs=4326)
+    "score": normalized_scores,
+    "perfil_ativo": CUSTOMER_PROFILES[default_profile]["description"],
+}
+for p_key in CUSTOMER_PROFILES.keys():
+    gdf_data[f"score_{p_key}"] = profile_scores[p_key]
+
+for name in category_filters.keys():
+    gdf_data[f"dist_{name}"] = cell_distances[name]
+
+h3_gdf = gpd.GeoDataFrame(gdf_data, geometry=hex_polygons, crs=4326)
 
 # Mapa centralizado (sem tiles padrão para não criar opção no seletor de camadas)
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
@@ -263,50 +337,8 @@ tiles_url = f"https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r
 folium.TileLayer(
     tiles=tiles_url,
     attr=" ",
-    control=False  # Não exibe a opção de basemap no controle de camadas
+    control=False
 ).add_to(m)
-
-# Adiciona o nome da cidade no topo da página e oculta a caixa de atribuição do Leaflet
-m.get_root().html.add_child(folium.Element("""
-<div class="map-city-header">Campo Largo/PR</div>
-<style>
-.leaflet-control-attribution { display: none !important; }
-
-.map-city-header {
-    position: fixed;
-    top: 12px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    padding: 6px 18px;
-    border-radius: 20px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 14px;
-    font-weight: 700;
-    color: #0f172a;
-    letter-spacing: 0.3px;
-    white-space: nowrap;
-    user-select: none;
-    pointer-events: none;
-}
-
-@media (max-width: 600px) {
-    .map-city-header {
-        top: 8px;
-        font-size: 13px;
-        padding: 5px 14px;
-    }
-    .leaflet-top.leaflet-right {
-        margin-top: 42px;
-    }
-}
-</style>
-"""))
 
 # Escala de cores profissional (Azul -> Verde -> Amarelo -> Laranja -> Vermelho)
 colormap = cm.LinearColormap(
@@ -314,21 +346,30 @@ colormap = cm.LinearColormap(
     vmin=0, 
     vmax=100
 )
-colormap.caption = "Índice de Atratividade (0 a 100)"
+colormap.caption = CUSTOMER_PROFILES[default_profile]["label"]
 colormap.width = 340
 colormap.add_to(m)
 
+# Função segura para obtenção da cor hexadecimal (garantindo limite [0.0, 99.99])
+def get_hex_color(score):
+    try:
+        val = max(0.0, min(99.99, float(score)))
+        return colormap(val)
+    except Exception:
+        return "#d7191c"
+
 # Adiciona a Malha Hexagonal H3 diretamente ao mapa
-folium.GeoJson(
+h3_layer = folium.GeoJson(
     h3_gdf,
+    name="h3_layer",
     style_function=lambda feature: {
-        "fillColor": colormap(feature["properties"]["score"]),
+        "fillColor": get_hex_color(feature["properties"]["score"]),
         "color": "#333333",
         "weight": 1.2,
         "fillOpacity": 0.60,
     },
     highlight_function=lambda feature: {
-        "fillColor": colormap(feature["properties"]["score"]),
+        "fillColor": get_hex_color(feature["properties"]["score"]),
         "color": "#ffffff",
         "weight": 3,
         "fillOpacity": 0.85,
@@ -336,6 +377,7 @@ folium.GeoJson(
     tooltip=folium.GeoJsonTooltip(
         fields=[
             "h3_id", 
+            "perfil_ativo",
             "score", 
             "dist_transporte", 
             "dist_parques", 
@@ -346,6 +388,7 @@ folium.GeoJson(
         ],
         aliases=[
             "ID Célula H3:", 
+            "Perfil Analisado:",
             "Score de Atratividade:", 
             "Transporte mais próximo:", 
             "Parque / Praça:", 
@@ -357,7 +400,267 @@ folium.GeoJson(
         localize=True,
         sticky=True,
     ),
-).add_to(m)
+)
+h3_layer.add_to(m)
+
+# ==============================================================================
+# 6. COMPONENTE INTERATIVO DE SELEÇÃO DE PERFIL DE CLIENTES (FRONTEND DINÂMICO)
+# ==============================================================================
+layer_var = h3_layer.get_name()
+colormap_var = colormap.get_name()
+
+# Monta os botões HTML dinamicamente com base em CUSTOMER_PROFILES
+profile_buttons_html = "".join([
+    f'<button type="button" class="profile-tab{" active" if p_key == default_profile else ""}" data-profile="{p_key}" title="{p_data["description"]}">'
+    f'<span class="tab-icon">{p_data["icon"]}</span> {p_data["name"]}'
+    f'</button>'
+    for p_key, p_data in CUSTOMER_PROFILES.items()
+])
+
+import json
+profile_labels_js = json.dumps({p_key: p_data["label"] for p_key, p_data in CUSTOMER_PROFILES.items()}, ensure_ascii=False)
+profile_descs_js = json.dumps({p_key: p_data["description"] for p_key, p_data in CUSTOMER_PROFILES.items()}, ensure_ascii=False)
+
+ui_html = f"""
+<div class="cria-top-container">
+  <div class="map-city-header">Campo Largo/PR</div>
+  <div class="cria-profile-nav" id="cria-profile-nav">
+    {profile_buttons_html}
+  </div>
+</div>
+
+<style>
+.leaflet-control-attribution {{ display: none !important; }}
+
+.cria-top-container {{
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    pointer-events: none;
+}}
+
+.map-city-header {{
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    padding: 3px 14px;
+    border-radius: 20px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.10);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    user-select: none;
+}}
+
+.cria-profile-nav {{
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 4px 6px;
+    border-radius: 30px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    pointer-events: auto;
+    user-select: none;
+}}
+
+.profile-tab {{
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: transparent;
+    border: none;
+    border-radius: 20px;
+    padding: 6px 12px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+}}
+
+.profile-tab:hover {{
+    background: #f1f5f9;
+    color: #0f172a;
+}}
+
+.profile-tab.active {{
+    background: #0f172a;
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+}}
+
+.profile-tab .tab-icon {{
+    font-size: 13px;
+}}
+
+@media (max-width: 768px) {{
+    .cria-top-container {{
+        top: 8px;
+        width: 96vw;
+    }}
+    .cria-profile-nav {{
+        max-width: 100%;
+        overflow-x: auto;
+        justify-content: flex-start;
+        padding: 4px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }}
+    .cria-profile-nav::-webkit-scrollbar {{
+        display: none;
+    }}
+    .profile-tab {{
+        padding: 5px 10px;
+        font-size: 11px;
+    }}
+    .leaflet-top.leaflet-right {{
+        margin-top: 82px;
+    }}
+}}
+</style>
+
+<script>
+window.addEventListener('load', function() {{
+    var h3Layer = {layer_var};
+    var colormapObj = window['{colormap_var}'];
+    if (!h3Layer || !colormapObj) return;
+
+    // Corrige bug de borda superior do d3.scale.threshold (ex: score = 100.0)
+    // No D3 v3, threshold scale com N limites requer N+1 faixas de cores.
+    // Como a Branca cria domain e range de mesmo tamanho (500), qualquer valor >= 100
+    // acessa range[500] (undefined), fazendo o Leaflet usar options.color (#333333, cinza).
+    if (colormapObj && colormapObj.color && colormapObj.color.range && colormapObj.color.domain) {{
+        var dom = colormapObj.color.domain();
+        var rng = colormapObj.color.range();
+        if (dom.length === rng.length) {{
+            colormapObj.color.range(rng.concat([rng[rng.length - 1]]));
+        }}
+    }}
+
+    var colormapFn = colormapObj.color;
+    var currentProfile = '{default_profile}';
+
+    var profileLabels = {profile_labels_js};
+    var profileDescriptions = {profile_descs_js};
+
+    function getSafeColor(score) {{
+        if (score === undefined || score === null || isNaN(score)) return "#d7191c";
+        var val = parseFloat(score);
+        var clamped = Math.max(0.0, Math.min(99.99, val));
+        var col = colormapFn(clamped);
+        if (!col) col = colormapFn(val);
+        return col || "#d7191c";
+    }}
+
+    function updateProfile(profileKey) {{
+        if (!profileLabels[profileKey]) return;
+        currentProfile = profileKey;
+
+        // Atualiza estilo dos botões
+        var tabs = document.querySelectorAll('.profile-tab');
+        tabs.forEach(function(tab) {{
+            if (tab.getAttribute('data-profile') === profileKey) {{
+                tab.classList.add('active');
+            }} else {{
+                tab.classList.remove('active');
+            }}
+        }});
+
+        // Atualiza o título na barra de legenda de cores
+        var legendText = d3.select('.legend text.caption');
+        if (!legendText.empty()) {{
+            legendText.text(profileLabels[profileKey]);
+        }}
+
+        // Atualiza a função do styler e do highlighter para mouseover/mouseout
+        window['{layer_var}_styler'] = function(feature) {{
+            var score = feature.properties['score_' + currentProfile];
+            return {{
+                fillColor: getSafeColor(score),
+                color: "#333333",
+                weight: 1.2,
+                fillOpacity: 0.60
+            }};
+        }};
+
+        window['{layer_var}_highlighter'] = function(feature) {{
+            var score = feature.properties['score_' + currentProfile];
+            return {{
+                fillColor: getSafeColor(score),
+                color: "#ffffff",
+                weight: 3,
+                fillOpacity: 0.85
+            }};
+        }};
+
+        h3Layer.options.style = window['{layer_var}_styler'];
+
+        // Atualiza as cores e propriedades de todas as células H3 na tela instantaneamente
+        var propKey = 'score_' + currentProfile;
+        h3Layer.eachLayer(function(l) {{
+            if (l.feature && l.feature.properties) {{
+                var s = l.feature.properties[propKey];
+                l.feature.properties.score = s;
+                l.feature.properties.perfil_ativo = profileDescriptions[currentProfile];
+                if (typeof l.setStyle === 'function') {{
+                    l.setStyle({{
+                        fillColor: getSafeColor(s)
+                    }});
+                }}
+            }}
+        }});
+
+        // Atualiza o hash na URL para permitir compartilhamento direto
+        if (history.replaceState) {{
+            history.replaceState(null, null, '#' + profileKey);
+        }}
+    }}
+
+    // Adiciona evento de clique em cada aba de perfil
+    var tabs = document.querySelectorAll('.profile-tab');
+    tabs.forEach(function(tab) {{
+        tab.addEventListener('click', function(e) {{
+            e.stopPropagation();
+            var p = this.getAttribute('data-profile');
+            updateProfile(p);
+        }});
+    }});
+
+    // Impede propagação de cliques para o mapa Leaflet
+    var nav = document.getElementById('cria-profile-nav');
+    if (nav) {{
+        L.DomEvent.disableClickPropagation(nav);
+        L.DomEvent.disableScrollPropagation(nav);
+    }}
+
+    // Inicializa o perfil ativo e sincroniza cores imediatamente no carregamento da página
+    var initialHash = window.location.hash.replace('#', '');
+    if (initialHash && profileLabels[initialHash]) {{
+        updateProfile(initialHash);
+    }} else {{
+        updateProfile(currentProfile);
+    }}
+}});
+</script>
+"""
+
+m.get_root().html.add_child(folium.Element(ui_html))
 
 # Salva arquivo HTML interativo
 output_file = "index.html"
