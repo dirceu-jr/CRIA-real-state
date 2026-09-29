@@ -19,8 +19,8 @@ import branca.colormap as cm
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 
 # Distância de expansão em metros além dos limites do bairro base (Buffer métrico)
-# 0 = apenas o bairro estrito | 2500 = 2.5 km além do limite do Centro
-BUFFER_METROS = 2500
+# 0 = apenas o bairro estrito | 3500 = 3.5 km além do limite do Centro
+BUFFER_METROS = 3500
 
 # Resoluções do Uber H3:
 # - Resolução 8: aresta ~461m (área ~0.74 km²) - Ideal para visão macro municipal
@@ -251,9 +251,12 @@ h3_gdf = gpd.GeoDataFrame({
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
 m = folium.Map(
     location=[centroid_wgs84.y, centroid_wgs84.x], 
-    zoom_start=14 if BUFFER_METROS >= 1000 else 15, 
+    zoom_start=13 if BUFFER_METROS >= 3000 else (14 if BUFFER_METROS >= 1000 else 15), 
     tiles=None
 )
+
+# Adiciona título personalizado à página HTML (<title>)
+m.get_root().header.add_child(folium.Element("<title>CRIA Inteligência Imobiliária</title>"))
 
 # Adiciona o basemap fixo em segundo plano (control=False remove a opção do menu de camadas)
 cartodb_key = "cb1_28w3_1_91e338b49cc6497d9db8b8f6"
@@ -344,4 +347,3 @@ folium.LayerControl(collapsed=False).add_to(m)
 output_file = "mapa_atratividade.html"
 m.save(output_file)
 print(f"\n[SUCESSO] Mapa H3 interativo gerado em: '{output_file}'")
-

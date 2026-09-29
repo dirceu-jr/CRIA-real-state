@@ -52,7 +52,7 @@ pip install osmnx geopandas numpy scipy folium matplotlib h3 pyogrio pyarrow
 python main.py
 ```
 
-O mapa será gerado em `mapa_atratividade_osm.html`.
+O mapa será gerado em `mapa_atratividade.html`.
 
 ## Futuro
 
