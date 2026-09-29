@@ -9,7 +9,6 @@ import h3
 from scipy.spatial import cKDTree
 from shapely.geometry import Polygon, mapping
 import folium
-from folium.plugins import HeatMap
 import branca.colormap as cm
 
 # ==============================================================================
@@ -281,9 +280,7 @@ colormap = cm.LinearColormap(
 colormap.caption = "CRIA Inteligência Imobiliária - Índice de Atratividade H3 (0 a 100)"
 colormap.add_to(m)
 
-# 1. Camada de Hexágonos H3 Interativos
-hex_group = folium.FeatureGroup(name="Malha Hexagonal H3 (Uber)", show=True)
-
+# Adiciona a Malha Hexagonal H3 diretamente ao mapa
 folium.GeoJson(
     h3_gdf,
     style_function=lambda feature: {
@@ -322,26 +319,7 @@ folium.GeoJson(
         localize=True,
         sticky=True,
     ),
-).add_to(hex_group)
-hex_group.add_to(m)
-
-# 2. Camada opcional de HeatMap contínuo
-heatmap_group = folium.FeatureGroup(name="Mapa de Calor Contínuo (HeatMap)", show=False)
-heat_data = [
-    [lat, lng, float(score)]
-    for (lat, lng), score in zip(centers_latlng, normalized_scores)
-]
-HeatMap(
-    heat_data,
-    radius=22,
-    blur=15,
-    max_zoom=16,
-    gradient={0.2: "#2b83ba", 0.4: "#abdda4", 0.7: "#fdae61", 1.0: "#d7191c"}
-).add_to(heatmap_group)
-heatmap_group.add_to(m)
-
-# Controle interativo de camadas
-folium.LayerControl(collapsed=False).add_to(m)
+).add_to(m)
 
 # Salva arquivo HTML interativo
 output_file = "index.html"
