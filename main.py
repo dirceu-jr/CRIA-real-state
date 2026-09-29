@@ -277,7 +277,8 @@ colormap = cm.LinearColormap(
     vmin=0, 
     vmax=100
 )
-colormap.caption = "CRIA Inteligência Imobiliária - Índice de Atratividade H3 (0 a 100)"
+colormap.caption = "Índice de Atratividade (0 a 100)"
+colormap.width = 240
 colormap.add_to(m)
 
 # Adiciona a Malha Hexagonal H3 diretamente ao mapa
