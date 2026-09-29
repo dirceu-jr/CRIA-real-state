@@ -18,8 +18,8 @@ import branca.colormap as cm
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 
 # Distância de expansão em metros além dos limites do bairro base (Buffer métrico)
-# 0 = apenas o bairro estrito | 4000 = 4.0 km além do limite do Centro
-BUFFER_METROS = 4000
+# 0 = apenas o bairro estrito | 4500 = 4.5 km além do limite do Centro
+BUFFER_METROS = 4500
 
 # Resoluções do Uber H3:
 # - Resolução 8: aresta ~461m (área ~0.74 km²) - Ideal para visão macro municipal
