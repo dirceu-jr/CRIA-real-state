@@ -1,3 +1,7 @@
+import os
+import re
+import pandas as pd
+import pyogrio
 import osmnx as ox
 import geopandas as gpd
 import numpy as np
@@ -11,8 +15,12 @@ import branca.colormap as cm
 # ==============================================================================
 # 1. DEFINIÇÃO DA ÁREA DE ESTUDO E RESOLUÇÃO H3
 # ==============================================================================
-# Local de estudo (bairro ou município)
+# Local de estudo (bairro base)
 place_name = "Centro, Campo Largo, Paraná, Brazil"
+
+# Distância de expansão em metros além dos limites do bairro base (Buffer métrico)
+# 0 = apenas o bairro estrito | 2500 = 2.5 km além do limite do Centro
+BUFFER_METROS = 2500
 
 # Resoluções do Uber H3:
 # - Resolução 8: aresta ~461m (área ~0.74 km²) - Ideal para visão macro municipal
@@ -20,55 +28,150 @@ place_name = "Centro, Campo Largo, Paraná, Brazil"
 # - Resolução 10: aresta ~65m (área ~0.015 km²) - Hiper-local (quarteirão a quarteirão)
 H3_RESOLUTION = 10
 
-print(f"Buscando polígono para: '{place_name}'...")
+# Arquivo OSM PBF local (Geofabrik)
+PBF_FILE = "sul-260928.osm.pbf"
+os.makedirs("cache", exist_ok=True)
+cache_file = f"cache/amenities_buffer_{BUFFER_METROS}m.parquet"
+
+print(f"Buscando polígono base para: '{place_name}'...")
 boundary_gdf = ox.geocode_to_gdf(place_name)
-polygon_wgs84 = boundary_gdf.geometry.iloc[0]
 
 # Estima automaticamente o melhor fuso UTM métrico para distâncias euclidianas precisas
 target_crs = boundary_gdf.estimate_utm_crs()
 boundary_proj = boundary_gdf.to_crs(target_crs)
-polygon_proj = boundary_proj.geometry.iloc[0]
+polygon_base_proj = boundary_proj.geometry.iloc[0]
 
+# Aplica o buffer métrico de expansão se configurado (> 0)
+if BUFFER_METROS > 0:
+    print(f"Aplicando expansão de {BUFFER_METROS}m ({BUFFER_METROS / 1000:.1f} km) além dos limites do Centro...")
+    polygon_proj = polygon_base_proj.buffer(BUFFER_METROS)
+else:
+    polygon_proj = polygon_base_proj
+
+# Converte o polígono expandido para WGS84 para a filtragem geoespacial e Uber H3
+polygon_wgs84 = gpd.GeoSeries([polygon_proj], crs=target_crs).to_crs(4326).iloc[0]
+
+area_km2 = polygon_proj.area / 1e6
+print(f"Área total de análise: {area_km2:.1f} km²")
 print(f"Sistema de coordenadas métrico adotado: {target_crs}")
 
 # ==============================================================================
-# 2. EXTRAÇÃO DE AMENIDADES VIA OVERPASS API (OSMnx)
+# 2. EXTRAÇÃO DE AMENIDADES VIA ARQUIVO LOCAL PBF (GEOFABRIK)
 # ==============================================================================
-# Dicionário de tags e pesos para o cálculo do Índice de Atratividade
 amenity_weights = {
-    "transporte": {"tags": {"highway": ["bus_stop", "platform"], "amenity": "bus_station"}, "weight": 3.5, "decay_m": 400},
-    "parques": {"tags": {"leisure": ["park", "garden", "pitch"]}, "weight": 2.5, "decay_m": 500},
-    "restaurantes_cafes": {"tags": {"amenity": ["cafe", "restaurant", "fast_food"], "shop": "bakery"}, "weight": 2.0, "decay_m": 350},
-    "mercados": {"tags": {"shop": ["supermarket", "convenience", "grocery"]}, "weight": 2.5, "decay_m": 500},
-    "saude": {"tags": {"amenity": ["pharmacy", "hospital", "clinic"]}, "weight": 2.0, "decay_m": 450},
-    "educacao": {"tags": {"amenity": ["school", "college", "kindergarten"]}, "weight": 2.0, "decay_m": 600},
+    "transporte": {"weight": 3.5, "decay_m": 400},
+    "parques": {"weight": 2.5, "decay_m": 500},
+    "restaurantes_cafes": {"weight": 2.0, "decay_m": 350},
+    "mercados": {"weight": 2.5, "decay_m": 500},
+    "saude": {"weight": 2.0, "decay_m": 450},
+    "educacao": {"weight": 2.0, "decay_m": 600},
 }
+
+def parse_hstore(text):
+    if not text or pd.isna(text):
+        return {}
+    return dict(re.findall(r'\"([^\"]+)\"=>\"([^\"]*)\"', text))
 
 amenity_trees = {}
 
-print("Extraindo amenidades urbanas do OpenStreetMap...")
-for name, config in amenity_weights.items():
-    try:
-        # Overpass API requer polígono em coordenadas WGS84
-        gdf = ox.features_from_polygon(polygon_wgs84, tags=config["tags"])
-        if not gdf.empty:
-            gdf_proj = gdf.to_crs(target_crs)
-            centroids = gdf_proj.geometry.centroid
-            coords = np.array([[pt.x, pt.y] for pt in centroids if not (np.isnan(pt.x) or np.isnan(pt.y))])
+if os.path.exists(cache_file):
+    print(f"Carregando amenidades do cache local: '{cache_file}'...")
+    df_amenities = gpd.read_parquet(cache_file)
+elif os.path.exists(PBF_FILE):
+    print(f"Extraindo dados diretamente do arquivo PBF local: '{PBF_FILE}'...")
+    minx, miny, maxx, maxy = polygon_wgs84.bounds
+    margin = 0.005
+    bbox = (minx - margin, miny - margin, maxx + margin, maxy + margin)
+    
+    print("  • Lendo camada de pontos do PBF...")
+    pts = pyogrio.read_dataframe(PBF_FILE, layer="points", bbox=bbox)
+    print("  • Lendo camada de multipolígonos do PBF...")
+    polys = pyogrio.read_dataframe(PBF_FILE, layer="multipolygons", bbox=bbox)
+    print("  • Lendo camada de linhas do PBF...")
+    lines = pyogrio.read_dataframe(PBF_FILE, layer="lines", bbox=bbox)
+    
+    records = []
+    
+    # Processa pontos
+    for _, row in pts.iterrows():
+        hstore = parse_hstore(row.get("other_tags"))
+        records.append({
+            "highway": row.get("highway") or hstore.get("highway", ""),
+            "amenity": hstore.get("amenity", ""),
+            "shop": hstore.get("shop", ""),
+            "leisure": hstore.get("leisure", ""),
+            "geometry": row.geometry
+        })
+        
+    # Processa multipolígonos (centroides)
+    for _, row in polys.iterrows():
+        hstore = parse_hstore(row.get("other_tags"))
+        amenity = row.get("amenity") if pd.notna(row.get("amenity")) else hstore.get("amenity", "")
+        shop = row.get("shop") if pd.notna(row.get("shop")) else hstore.get("shop", "")
+        leisure = row.get("leisure") if pd.notna(row.get("leisure")) else hstore.get("leisure", "")
+        geom = row.geometry.centroid if row.geometry else None
+        if geom:
+            records.append({
+                "highway": hstore.get("highway", ""),
+                "amenity": amenity,
+                "shop": shop,
+                "leisure": leisure,
+                "geometry": geom
+            })
             
-            if len(coords) > 0:
-                amenity_trees[name] = {
-                    "tree": cKDTree(coords),
-                    "weight": config["weight"],
-                    "decay_m": config["decay_m"]
-                }
-                print(f"  • {name.capitalize()}: {len(coords)} registros encontrados.")
-            else:
-                print(f"  • {name.capitalize()}: Nenhum ponto válido após projeção.")
+    # Processa linhas (paradas e plataformas de transporte)
+    for _, row in lines.iterrows():
+        hstore = parse_hstore(row.get("other_tags"))
+        highway = row.get("highway") or hstore.get("highway", "")
+        if highway in ["bus_stop", "platform"] or hstore.get("public_transport") in ["platform", "stop_position"]:
+            geom = row.geometry.centroid if row.geometry else None
+            if geom:
+                records.append({
+                    "highway": highway,
+                    "amenity": hstore.get("amenity", ""),
+                    "shop": hstore.get("shop", ""),
+                    "leisure": hstore.get("leisure", ""),
+                    "geometry": geom
+                })
+                
+    df_all = gpd.GeoDataFrame(records, crs=4326)
+    
+    # Filtra estritamente dentro do polígono expandido de interesse
+    mask = df_all.geometry.within(polygon_wgs84)
+    df_amenities = df_all[mask].copy()
+    
+    # Salva em cache para futuras execuções instantâneas
+    df_amenities.to_parquet(cache_file)
+    print(f"  • {len(df_amenities)} amenidades salvas em cache local '{cache_file}'.")
+else:
+    raise FileNotFoundError(f"Arquivo '{PBF_FILE}' não encontrado. Certifique-se de que o arquivo está no diretório.")
+
+print("Classificando categorias e construindo índices espaciais KD-Tree...")
+category_filters = {
+    "transporte": (df_amenities["highway"].isin(["bus_stop", "platform"])) | (df_amenities["amenity"] == "bus_station"),
+    "parques": df_amenities["leisure"].isin(["park", "garden", "pitch", "playground"]),
+    "restaurantes_cafes": df_amenities["amenity"].isin(["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"]) | (df_amenities["shop"] == "bakery"),
+    "mercados": df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages"]),
+    "saude": df_amenities["amenity"].isin(["pharmacy", "hospital", "clinic", "doctors", "dentist"]),
+    "educacao": df_amenities["amenity"].isin(["school", "college", "kindergarten", "language_school", "university"]),
+}
+
+for name, filter_mask in category_filters.items():
+    cat_gdf = df_amenities[filter_mask]
+    if not cat_gdf.empty:
+        cat_proj = cat_gdf.to_crs(target_crs)
+        coords = np.array([[pt.x, pt.y] for pt in cat_proj.geometry])
+        if len(coords) > 0:
+            amenity_trees[name] = {
+                "tree": cKDTree(coords),
+                "weight": amenity_weights[name]["weight"],
+                "decay_m": amenity_weights[name]["decay_m"]
+            }
+            print(f"  • {name.capitalize()}: {len(coords)} registros encontrados.")
         else:
-            print(f"  • {name.capitalize()}: Nenhum registro encontrado.")
-    except Exception as e:
-        print(f"  • {name.capitalize()}: Aviso na extração ({e})")
+            print(f"  • {name.capitalize()}: Nenhum ponto válido após projeção.")
+    else:
+        print(f"  • {name.capitalize()}: Nenhum registro encontrado.")
 
 # ==============================================================================
 # 3. GERAÇÃO DA MALHA HEXAGONAL DISCRETA UBER H3
@@ -148,7 +251,7 @@ h3_gdf = gpd.GeoDataFrame({
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
 m = folium.Map(
     location=[centroid_wgs84.y, centroid_wgs84.x], 
-    zoom_start=15, 
+    zoom_start=14 if BUFFER_METROS >= 1000 else 15, 
     tiles=None
 )
 
@@ -238,7 +341,7 @@ heatmap_group.add_to(m)
 folium.LayerControl(collapsed=False).add_to(m)
 
 # Salva arquivo HTML interativo
-output_file = "mapa_atratividade_osm.html"
+output_file = "mapa_atratividade.html"
 m.save(output_file)
 print(f"\n[SUCESSO] Mapa H3 interativo gerado em: '{output_file}'")
 

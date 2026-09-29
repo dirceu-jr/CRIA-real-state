@@ -26,24 +26,24 @@ Para cada coordenada ou hexágono da cidade (ex: usando a malha hexagonal Uber H
 
 ## 3. O Pipeline Técnico (100% Gratuito e Aberto)
 
-[ OSMnx / Overpass API ] ──> Baixa malha de ruas + POIs (Metrô, Parques, Mercados)
+[ Geofabrik (.osm.pbf) / OSMnx ] ──> Extrai POIs locais (Parques, Mercados, Saúde, Transporte)
             │
             ▼
-[ Malha Hexagonal H3 (Uber) ] ──> Divide a cidade em células de ~100m (Resolução 9)
+[ Malha Hexagonal H3 (Uber) ] ──> Divide a área urbana em hexágonos discretos (Resolução 10 / ~65m)
             │
             ▼
-[ Scikit-Learn / SciPy ] ──> Calcula densidade de KDE ou matriz de distâncias
+[ SciPy cKDTree ] ──> Calcula distâncias euclidianas ultrarrápidas com decaimento exponencial
             │
             ▼
-[ Normalização (Score 0 a 100) ] ──> Cada hexágono ganha um "Score de Atratividade"
+[ Normalização (Score 0 a 100) ] ──> Cada célula H3 ganha um "Score de Atratividade" + distâncias
             │
             ▼
-[ Leaflet / Deck.gl / Folium ] ──> Renderiza o Heatmap com gradiente de cores
+[ Folium / Leaflet ] ──> Renderiza Malha Hexagonal interativa com tooltips e HeatMap
 
 ## Pré-requisitos
 
 ```bash
-pip install osmnx geopandas numpy scipy folium matplotlib h3
+pip install osmnx geopandas numpy scipy folium matplotlib h3 pyogrio pyarrow
 ```
 
 ## Executando
@@ -53,3 +53,8 @@ python main.py
 ```
 
 O mapa será gerado em `mapa_atratividade_osm.html`.
+
+## Futuro
+
+Amanhã, se você e seu sócio quiserem criar perfis de clientes diferentes (ex: Perfil Família valorizando mais escola e parque, ou Perfil Universitário/Jovem valorizando mais restaurante e transporte), você só precisa alterar os números do amenity_weights, sem risco de quebrar o código de extração.
+
