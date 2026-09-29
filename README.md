@@ -52,9 +52,8 @@ pip install osmnx geopandas numpy scipy folium matplotlib h3 pyogrio pyarrow
 python main.py
 ```
 
-O mapa será gerado em `mapa_atratividade.html`.
+O mapa será gerado em `index.html`.
 
 ## Futuro
 
 Amanhã, se você e seu sócio quiserem criar perfis de clientes diferentes (ex: Perfil Família valorizando mais escola e parque, ou Perfil Universitário/Jovem valorizando mais restaurante e transporte), você só precisa alterar os números do amenity_weights, sem risco de quebrar o código de extração.
-

@@ -19,8 +19,8 @@ import branca.colormap as cm
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 
 # Distância de expansão em metros além dos limites do bairro base (Buffer métrico)
-# 0 = apenas o bairro estrito | 3500 = 3.5 km além do limite do Centro
-BUFFER_METROS = 3500
+# 0 = apenas o bairro estrito | 4000 = 4.0 km além do limite do Centro
+BUFFER_METROS = 4000
 
 # Resoluções do Uber H3:
 # - Resolução 8: aresta ~461m (área ~0.74 km²) - Ideal para visão macro municipal
@@ -344,6 +344,6 @@ heatmap_group.add_to(m)
 folium.LayerControl(collapsed=False).add_to(m)
 
 # Salva arquivo HTML interativo
-output_file = "mapa_atratividade.html"
+output_file = "index.html"
 m.save(output_file)
 print(f"\n[SUCESSO] Mapa H3 interativo gerado em: '{output_file}'")
