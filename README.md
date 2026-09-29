@@ -46,14 +46,27 @@ Para cada coordenada ou hexágono da cidade (ex: usando a malha hexagonal Uber H
 pip install osmnx geopandas numpy scipy folium matplotlib h3 pyogrio pyarrow
 ```
 
-## Executando
+## Executando os Módulos
 
+### 1. Inteligência Imobiliária Residencial (CRIA Real Estate)
 ```bash
 python main.py
 ```
+Gera o arquivo `index.html` com a análise de atratividade residencial por perfis de clientes (Geral, Família com Filhos, Jovem Profissional, Melhor Idade e Investidor).
 
-O mapa será gerado em `index.html`.
+---
 
-## Futuro
-
-Amanhã, se você e seu sócio quiserem criar perfis de clientes diferentes (ex: Perfil Família valorizando mais escola e parque, ou Perfil Universitário/Jovem valorizando mais restaurante e transporte), você só precisa alterar os números do amenity_weights, sem risco de quebrar o código de extração.
+### 2. Geomarketing & Expansão de Academias (CRIA Fit - Site Selection)
+```bash
+python gym_site_selection.py
+```
+Gera o arquivo `academia_map.html` voltado a **Site Selection / Expansão Comercial**:
+- **Concorrência Mapeada**: Marcadores interativos das academias existentes em Campo Largo (Smart Fit, Bluefit, Ultra, VIP Sport, Sesc, UP! Personal, Ph.D Sports, MC Sports, etc.).
+- **Perfis de Expansão**:
+  1. 🌊 **Oceano Azul (White Space)**: Áreas de alta demanda e vácuo de concorrência.
+  2. ⚡ **Rede Low-Cost**: Foco em fluxo massivo, transporte público e eixos comerciais.
+  3. 🧘 **Studio & Boutique**: Foco em parques, conveniência, cafés e saúde.
+  4. 🏘️ **Academia de Bairro**: Proximidade residencial caminhável (800m).
+  5. 🥊 **Saturação**: Mapeamento da pegada dos concorrentes atuais.
+- **Diagnóstico em tempo real nos Tooltips**: Exibe distância da academia concorrente mais próxima, nome da academia e diagnóstico (*Oportunidade / White Space*, *Mercado Disputado*, *Mercado Saturado*).
+- **Controle de Opacidade**: Slider interativo para ajustar a transparência da malha H3 sobre o mapa base.
