@@ -266,10 +266,47 @@ folium.TileLayer(
     control=False  # Não exibe a opção de basemap no controle de camadas
 ).add_to(m)
 
-# Oculta completamente a caixa de atribuições do Leaflet (canto inferior direito)
-m.get_root().html.add_child(folium.Element(
-    "<style>.leaflet-control-attribution { display: none !important; }</style>"
-))
+# Adiciona o nome da cidade no topo da página e oculta a caixa de atribuição do Leaflet
+m.get_root().html.add_child(folium.Element("""
+<div class="map-city-header">Campo Largo/PR</div>
+<style>
+.leaflet-control-attribution { display: none !important; }
+
+.map-city-header {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    padding: 6px 18px;
+    border-radius: 20px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    user-select: none;
+    pointer-events: none;
+}
+
+@media (max-width: 600px) {
+    .map-city-header {
+        top: 8px;
+        font-size: 13px;
+        padding: 5px 14px;
+    }
+    .leaflet-top.leaflet-right {
+        margin-top: 42px;
+    }
+}
+</style>
+"""))
 
 # Escala de cores profissional (Azul -> Verde -> Amarelo -> Laranja -> Vermelho)
 colormap = cm.LinearColormap(
@@ -278,7 +315,7 @@ colormap = cm.LinearColormap(
     vmax=100
 )
 colormap.caption = "Índice de Atratividade (0 a 100)"
-colormap.width = 240
+colormap.width = 340
 colormap.add_to(m)
 
 # Adiciona a Malha Hexagonal H3 diretamente ao mapa
