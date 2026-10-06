@@ -16,14 +16,14 @@ import branca.colormap as cm
 # 1. PARÂMETROS E CONFIGURAÇÃO INICIAL
 # ==============================================================================
 place_name = "Centro, Campo Largo, Paraná, Brazil"
-BUFFER_METROS = 4500
+BUFFER_METROS = 5000
 H3_RESOLUTION = 10
-PBF_FILE = "sul-260928.osm.pbf"
-cache_file = "cache/amenities_buffer_4500m.parquet"
-output_html = "academia_map.html"
+PBF_FILE = "data/sul-261005.osm.pbf"
+cache_file = "cache/amenities_buffer_5000m.parquet"
+output_html = "gym_site_selection.html"
 
 print("=" * 70)
-print("CRIA - INTELIGÊNCIA GEOMARKETING: EXPANSÃO DE ACADEMIAS (SITE SELECTION)")
+print("INTELIGÊNCIA GEOMARKETING: EXPANSÃO DE ACADEMIAS (SITE SELECTION)")
 print("=" * 70)
 
 # ==============================================================================
@@ -392,10 +392,11 @@ m = folium.Map(
     location=[center_lat, center_lon],
     zoom_start=14,
     tiles=None,
+    zoom_control="bottomleft",
     prefer_canvas=True
 )
 
-m.get_root().header.add_child(folium.Element("<title>CRIA Fit - Expansão de Academias</title>"))
+m.get_root().header.add_child(folium.Element("<title>Expansão de Academias</title>"))
 
 cartodb_key = "cb1_28w3_1_91e338b49cc6497d9db8b8f6"
 tiles_url = f"https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r}}.png?key={cartodb_key}"
@@ -409,31 +410,24 @@ folium.TileLayer(
 colormap = cm.LinearColormap(
     colors=['#2b83ba', '#abdda4', '#ffffbf', '#fdae61', '#d7191c'],
     vmin=0.0,
-    vmax=100.0
+    vmax=100.0001
 )
 colormap.caption = GYM_PROFILES[default_profile]["label"]
 colormap.width = 340
 colormap.add_to(m)
-
-def get_hex_color(score):
-    try:
-        val = max(0.0, min(99.99, float(score)))
-        return colormap(val)
-    except Exception:
-        return "#d7191c"
 
 # Camada H3
 h3_layer = folium.GeoJson(
     h3_gdf,
     name="Malha H3 - Potencial de Mercado",
     style_function=lambda feature: {
-        "fillColor": get_hex_color(feature["properties"]["score"]),
+        "fillColor": colormap(feature["properties"]["score"]),
         "color": "#333333",
         "weight": 1.2,
         "fillOpacity": 0.60,
     },
     highlight_function=lambda feature: {
-        "fillColor": get_hex_color(feature["properties"]["score"]),
+        "fillColor": colormap(feature["properties"]["score"]),
         "color": "#ffffff",
         "weight": 3,
         "fillOpacity": 0.85,
@@ -554,6 +548,8 @@ ui_html = f"""
 </div>
 
 <style>
+.leaflet-control-attribution {{ display: none !important; }}
+
 #cria-gym-nav {{
     position: fixed;
     top: 12px;
@@ -756,30 +752,12 @@ window.addEventListener('load', function() {{
     var colormapObj = window['{colormap_var}'];
     if (!h3Layer || !colormapObj) return;
 
-    // Corrige limite superior d3 threshold
-    if (colormapObj && colormapObj.color && colormapObj.color.range && colormapObj.color.domain) {{
-        var dom = colormapObj.color.domain();
-        var rng = colormapObj.color.range();
-        if (dom.length === rng.length) {{
-            colormapObj.color.range(rng.concat([rng[rng.length - 1]]));
-        }}
-    }}
-
     var colormapFn = colormapObj.color;
     var currentProfile = '{default_profile}';
     var currentOpacity = 0.60;
 
     var profileLabels = {profile_labels_js};
     var profileDescriptions = {profile_descs_js};
-
-    function getSafeColor(score) {{
-        if (score === undefined || score === null || isNaN(score)) return "#d7191c";
-        var val = parseFloat(score);
-        var clamped = Math.max(0.0, Math.min(99.99, val));
-        var col = colormapFn(clamped);
-        if (!col) col = colormapFn(val);
-        return col || "#d7191c";
-    }}
 
     function updateProfile(profileKey) {{
         if (!profileLabels[profileKey]) return;
@@ -805,7 +783,7 @@ window.addEventListener('load', function() {{
         window['{layer_var}_styler'] = function(feature) {{
             var score = feature.properties['score_' + currentProfile];
             return {{
-                fillColor: getSafeColor(score),
+                fillColor: colormapFn(score),
                 color: "#333333",
                 weight: 1.2,
                 fillOpacity: currentOpacity
@@ -815,7 +793,7 @@ window.addEventListener('load', function() {{
         window['{layer_var}_highlighter'] = function(feature) {{
             var score = feature.properties['score_' + currentProfile];
             return {{
-                fillColor: getSafeColor(score),
+                fillColor: colormapFn(score),
                 color: "#ffffff",
                 weight: 3,
                 fillOpacity: Math.min(1.0, currentOpacity + 0.25)
@@ -832,7 +810,7 @@ window.addEventListener('load', function() {{
                 l.feature.properties.perfil_ativo = profileDescriptions[currentProfile];
                 if (typeof l.setStyle === 'function') {{
                     l.setStyle({{
-                        fillColor: getSafeColor(s),
+                        fillColor: colormapFn(s),
                         fillOpacity: currentOpacity
                     }});
                 }}
