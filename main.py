@@ -319,8 +319,8 @@ json_data_str = json.dumps(h3_payload, separators=(',', ':'), ensure_ascii=False
 # Mapa centralizado com renderização Canvas para máxima fluidez com 7k+ hexágonos
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
 m = folium.Map(
-    location=[centroid_wgs84.y, centroid_wgs84.x], 
-    zoom_start=13 if BUFFER_METROS >= 3000 else (14 if BUFFER_METROS >= 1000 else 15), 
+    location=[centroid_wgs84.y, centroid_wgs84.x],
+    zoom_start=14,
     tiles=None,
     zoom_control="bottomleft",
     prefer_canvas=True
