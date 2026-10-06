@@ -573,7 +573,7 @@ ui_html = f"""
         left: 0;
         right: 0;
         width: 100%;
-        margin-top: 84px;
+        margin-top: 88px;
         display: flex;
         justify-content: center;
         pointer-events: none;
