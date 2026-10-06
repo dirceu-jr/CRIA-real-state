@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import pandas as pd
 import pyogrio
 import osmnx as ox
@@ -269,10 +270,10 @@ for name in category_filters.keys():
         tree = amenity_trees[name]
         dists, _ = tree.query(coords_proj, k=1)
         category_dists[name] = dists
-        cell_distances[name] = [f"{int(d)} m" for d in dists]
+        cell_distances[name] = [int(d) for d in dists]
     else:
         category_dists[name] = np.full(len(hex_cells), 99999.0)
-        cell_distances[name] = ["N/A" for _ in range(len(hex_cells))]
+        cell_distances[name] = [-1 for _ in range(len(hex_cells))]
 
 # Calcula o score de atratividade normalizado (0 a 100) para cada perfil
 profile_scores = {}
@@ -288,49 +289,51 @@ for p_key, p_cfg in CUSTOMER_PROFILES.items():
         norm = 100.0 * (raw_score - raw_score.min()) / score_span
     else:
         norm = np.full_like(raw_score, 50.0)
-    profile_scores[p_key] = np.round(norm, 1)
+    profile_scores[p_key] = [round(float(v), 1) for v in norm]
 
 default_profile = "general"
-normalized_scores = profile_scores[default_profile]
+
+# Metadados das categorias de amenidades para tooltips interativos
+CATEGORY_METADATA = [
+    {"key": "transport", "alias": "Transporte mais próximo:"},
+    {"key": "parks", "alias": "Parque / Praça:"},
+    {"key": "markets", "alias": "Mercado:"},
+    {"key": "restaurants_and_cafes", "alias": "Restaurante / Café:"},
+    {"key": "health", "alias": "Saúde / Farmácia:"},
+    {"key": "education", "alias": "Escola / Educação:"},
+]
 
 # ==============================================================================
-# 5. CONSTRUÇÃO DO GEODATAFRAME H3 E MAPA INTERATIVO (FOLIUM)
+# 5. EMPACOTAMENTO COMPACTO H3 E CONSTRUÇÃO DO MAPA INTERATIVO (FOLIUM)
 # ==============================================================================
-print("Construindo polígonos dos hexágonos e mapa interativo...")
+print("Empacotando base de dados H3 compacta e inicializando mapa interativo...")
 
-# Converte cada hexágono em polígono Shapely (Lng, Lat)
-hex_polygons = []
-for cell in hex_cells:
-    boundary = h3.cell_to_boundary(cell)
-    # boundary retorna (lat, lng); shapely requer (lng, lat)
-    poly = Polygon([[lng, lat] for lat, lng in boundary])
-    hex_polygons.append(poly)
-
-# Cria o GeoDataFrame completo com suporte a múltiplos perfis
-gdf_data = {
-    "h3_id": hex_cells,
-    "score": normalized_scores,
-    "active_profile": CUSTOMER_PROFILES[default_profile]["description"],
+# Payload tabular ultracompacto (sem repetição de geometria de polígonos no backend)
+h3_payload = {
+    "cells": hex_cells,
+    "scores": profile_scores,
+    "dists": cell_distances,
 }
-for p_key in CUSTOMER_PROFILES.keys():
-    gdf_data[f"score_{p_key}"] = profile_scores[p_key]
+json_data_str = json.dumps(h3_payload, separators=(',', ':'), ensure_ascii=False)
 
-for name in category_filters.keys():
-    gdf_data[f"dist_{name}"] = cell_distances[name]
-
-h3_gdf = gpd.GeoDataFrame(gdf_data, geometry=hex_polygons, crs=4326)
-
-# Mapa centralizado (sem tiles padrão para não criar opção no seletor de camadas)
+# Mapa centralizado com renderização Canvas para máxima fluidez com 7k+ hexágonos
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
 m = folium.Map(
     location=[centroid_wgs84.y, centroid_wgs84.x], 
     zoom_start=13 if BUFFER_METROS >= 3000 else (14 if BUFFER_METROS >= 1000 else 15), 
     tiles=None,
-    zoom_control="bottomleft"
+    zoom_control="bottomleft",
+    prefer_canvas=True
 )
 
 # Adiciona título personalizado à página HTML (<title>)
 m.get_root().header.add_child(folium.Element("<title>Inteligência Imobiliária</title>"))
+
+# Biblioteca cliente Uber H3 para reconstrução geométrica vetorial em tempo de execução
+m.get_root().header.add_child(folium.JavascriptLink("https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"))
+
+# Embute diretamente no HTML para distribuição em arquivo único
+m.get_root().header.add_child(folium.Element(f"<script>window.H3_DATA = {json_data_str};</script>"))
 
 # Adiciona o basemap fixo em segundo plano (control=False remove a opção do menu de camadas)
 cartodb_key = "cb1_28w3_1_91e338b49cc6497d9db8b8f6"
@@ -352,53 +355,10 @@ colormap.caption = CUSTOMER_PROFILES[default_profile]["label"]
 colormap.width = 340
 colormap.add_to(m)
 
-# Adiciona a Malha Hexagonal H3 diretamente ao mapa
-h3_layer = folium.GeoJson(
-    h3_gdf,
-    name="h3_layer",
-    style_function=lambda feature: {
-        "fillColor": colormap(feature["properties"]["score"]),
-        "color": "#333333",
-        "weight": 1.2,
-        "fillOpacity": 0.60,
-    },
-    highlight_function=lambda feature: {
-        "fillColor": colormap(feature["properties"]["score"]),
-        "color": "#ffffff",
-        "weight": 3,
-        "fillOpacity": 0.85,
-    },
-    tooltip=folium.GeoJsonTooltip(
-        fields=[
-            "active_profile",
-            "score",
-            "dist_transport",
-            "dist_parks",
-            "dist_markets",
-            "dist_restaurants_and_cafes",
-            "dist_health",
-            "dist_education"
-        ],
-        aliases=[
-            "Perfil Analisado:",
-            "Score de Atratividade:",
-            "Transporte mais próximo:",
-            "Parque / Praça:",
-            "Mercado:",
-            "Restaurante / Café:",
-            "Saúde / Farmácia:",
-            "Escola / Educação:"
-        ],
-        localize=True,
-        sticky=True,
-    ),
-)
-h3_layer.add_to(m)
-
 # ==============================================================================
-# 6. COMPONENTE INTERATIVO DE SELEÇÃO DE PERFIL DE CLIENTES (FRONTEND DINÂMICO)
+# 6. COMPONENTE INTERATIVO DE SELEÇÃO DE PERFIL E RECONSTRUÇÃO H3 CLIENT-SIDE
 # ==============================================================================
-layer_var = h3_layer.get_name()
+map_var = m.get_name()
 colormap_var = colormap.get_name()
 
 # Monta os botões HTML dinamicamente com base em CUSTOMER_PROFILES
@@ -409,9 +369,9 @@ profile_buttons_html = "".join([
     for p_key, p_data in CUSTOMER_PROFILES.items()
 ])
 
-import json
 profile_labels_js = json.dumps({p_key: p_data["label"] for p_key, p_data in CUSTOMER_PROFILES.items()}, ensure_ascii=False)
 profile_descs_js = json.dumps({p_key: p_data["description"] for p_key, p_data in CUSTOMER_PROFILES.items()}, ensure_ascii=False)
+category_meta_js = json.dumps(CATEGORY_METADATA, ensure_ascii=False)
 
 ui_html = f"""
 <div class="cria-top-container">
@@ -499,6 +459,28 @@ ui_html = f"""
 
 .profile-tab .tab-icon {{
     font-size: 13px;
+}}
+
+/* Tooltip Customizado */
+.foliumtooltip table {{
+    margin: auto;
+    border-collapse: collapse;
+}}
+.foliumtooltip tr {{
+    text-align: left;
+}}
+.foliumtooltip th {{
+    padding: 2px 10px 2px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #475569;
+}}
+.foliumtooltip td {{
+    padding: 2px 2px 2px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #0f172a;
+    text-align: right;
 }}
 
 /* Caixa e Fundo Branco do Colormap (Legenda) */
@@ -602,110 +584,176 @@ ui_html = f"""
 
 <script>
 window.addEventListener('load', function() {{
-    var h3Layer = {layer_var};
-    var colormapObj = window['{colormap_var}'];
-    if (!h3Layer || !colormapObj) return;
+    function waitForDependencies(callback) {{
+        if (typeof h3 !== 'undefined' && window['{map_var}'] && window['{colormap_var}']) {{
+            callback();
+        }} else {{
+            setTimeout(function() {{ waitForDependencies(callback); }}, 40);
+        }}
+    }}
 
-    var colormapFn = colormapObj.color;
-    var currentProfile = '{default_profile}';
+    waitForDependencies(function() {{
+        var mapInstance = window['{map_var}'];
+        var colormapObj = window['{colormap_var}'];
+        if (!mapInstance || !colormapObj) return;
 
-    var profileLabels = {profile_labels_js};
-    var profileDescriptions = {profile_descs_js};
+        var colormapFn = colormapObj.color;
+        var currentProfile = '{default_profile}';
 
-    function updateProfile(profileKey) {{
-        if (!profileLabels[profileKey]) return;
-        currentProfile = profileKey;
+        var profileLabels = {profile_labels_js};
+        var profileDescriptions = {profile_descs_js};
+        var categoryMeta = {category_meta_js};
 
-        // Atualiza estilo dos botões
+        var h3Layer = L.featureGroup().addTo(mapInstance);
+
+        function buildTooltipHtml(cellIdx) {{
+            if (!window.H3_DATA) return '';
+            var profileDesc = profileDescriptions[currentProfile];
+            var score = window.H3_DATA.scores[currentProfile][cellIdx];
+            var table = '<table>' +
+                '<tr><th>Perfil Analisado:</th><td>' + profileDesc + '</td></tr>' +
+                '<tr><th>Score de Atratividade:</th><td>' + (typeof score === 'number' ? score.toFixed(1) : score) + '</td></tr>';
+            for (var i = 0; i < categoryMeta.length; i++) {{
+                var cat = categoryMeta[i];
+                var d = window.H3_DATA.dists[cat.key][cellIdx];
+                var distStr = (d == null || d < 0 || d === 99999) ? 'N/A' : (d + ' m');
+                table += '<tr><th>' + cat.alias + '</th><td>' + distStr + '</td></tr>';
+            }}
+            table += '</table>';
+            return table;
+        }}
+
+        function renderH3Hexagons(data) {{
+            var cells = data.cells;
+            var scores = data.scores[currentProfile];
+
+            for (var i = 0; i < cells.length; i++) {{
+                var cellId = cells[i];
+                var boundary = h3.cellToBoundary(cellId);
+                var score = scores[i];
+
+                var poly = L.polygon(boundary, {{
+                    fillColor: colormapFn(score),
+                    color: "#333333",
+                    weight: 1.2,
+                    fillOpacity: 0.60
+                }});
+
+                poly.cellIdx = i;
+
+                poly.bindTooltip(function(layer) {{
+                    return buildTooltipHtml(layer.cellIdx);
+                }}, {{
+                    sticky: true,
+                    className: "foliumtooltip"
+                }});
+
+                poly.on('mouseover', function() {{
+                    var s = window.H3_DATA.scores[currentProfile][this.cellIdx];
+                    this.setStyle({{
+                        fillColor: colormapFn(s),
+                        color: "#ffffff",
+                        weight: 3,
+                        fillOpacity: 0.85
+                    }});
+                }});
+
+                poly.on('mouseout', function() {{
+                    var s = window.H3_DATA.scores[currentProfile][this.cellIdx];
+                    this.setStyle({{
+                        fillColor: colormapFn(s),
+                        color: "#333333",
+                        weight: 1.2,
+                        fillOpacity: 0.60
+                    }});
+                }});
+
+                h3Layer.addLayer(poly);
+            }}
+        }}
+
+        function updateProfile(profileKey) {{
+            if (!profileLabels[profileKey] || !window.H3_DATA) return;
+            currentProfile = profileKey;
+
+            // Atualiza estilo dos botões
+            var tabs = document.querySelectorAll('.profile-tab');
+            tabs.forEach(function(tab) {{
+                if (tab.getAttribute('data-profile') === profileKey) {{
+                    tab.classList.add('active');
+                }} else {{
+                    tab.classList.remove('active');
+                }}
+            }});
+
+            // Atualiza o título na barra de legenda de cores
+            var legendText = d3.select('.legend text.caption');
+            if (!legendText.empty()) {{
+                legendText.text(profileLabels[profileKey]);
+            }}
+
+            // Atualiza as cores de todas as células H3 na tela instantaneamente
+            var newScores = window.H3_DATA.scores[currentProfile];
+            h3Layer.eachLayer(function(poly) {{
+                var s = newScores[poly.cellIdx];
+                poly.setStyle({{
+                    fillColor: colormapFn(s)
+                }});
+            }});
+
+            // Atualiza o hash na URL para permitir compartilhamento direto
+            if (history.replaceState) {{
+                history.replaceState(null, null, '#' + profileKey);
+            }}
+        }}
+
+        function startWithData(data) {{
+            window.H3_DATA = data;
+            renderH3Hexagons(data);
+
+            var initialHash = window.location.hash.replace('#', '');
+            if (initialHash && profileLabels[initialHash]) {{
+                updateProfile(initialHash);
+            }}
+        }}
+
+        if (window.H3_DATA) {{
+            startWithData(window.H3_DATA);
+        }} else {{
+            fetch('h3_data.json')
+                .then(function(res) {{
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                }})
+                .then(startWithData)
+                .catch(function(err) {{
+                    console.error('Falha ao carregar dados H3:', err);
+                }});
+        }}
+
+        // Adiciona evento de clique em cada aba de perfil
         var tabs = document.querySelectorAll('.profile-tab');
         tabs.forEach(function(tab) {{
-            if (tab.getAttribute('data-profile') === profileKey) {{
-                tab.classList.add('active');
-            }} else {{
-                tab.classList.remove('active');
-            }}
+            tab.addEventListener('click', function(e) {{
+                e.stopPropagation();
+                var p = this.getAttribute('data-profile');
+                updateProfile(p);
+            }});
         }});
 
-        // Atualiza o título na barra de legenda de cores
-        var legendText = d3.select('.legend text.caption');
-        if (!legendText.empty()) {{
-            legendText.text(profileLabels[profileKey]);
+        // Impede propagação de cliques para o mapa Leaflet
+        var nav = document.getElementById('cria-profile-nav');
+        if (nav) {{
+            L.DomEvent.disableClickPropagation(nav);
+            L.DomEvent.disableScrollPropagation(nav);
         }}
 
-        // Atualiza a função do styler e do highlighter para mouseover/mouseout
-        window['{layer_var}_styler'] = function(feature) {{
-            var score = feature.properties['score_' + currentProfile];
-            return {{
-                fillColor: colormapFn(score),
-                color: "#333333",
-                weight: 1.2,
-                fillOpacity: 0.60
-            }};
-        }};
-
-        window['{layer_var}_highlighter'] = function(feature) {{
-            var score = feature.properties['score_' + currentProfile];
-            return {{
-                fillColor: colormapFn(score),
-                color: "#ffffff",
-                weight: 3,
-                fillOpacity: 0.85
-            }};
-        }};
-
-        h3Layer.options.style = window['{layer_var}_styler'];
-
-        // Atualiza as cores e propriedades de todas as células H3 na tela instantaneamente
-        var propKey = 'score_' + currentProfile;
-        h3Layer.eachLayer(function(l) {{
-            if (l.feature && l.feature.properties) {{
-                var s = l.feature.properties[propKey];
-                l.feature.properties.score = s;
-                l.feature.properties.active_profile = profileDescriptions[currentProfile];
-                if (typeof l.setStyle === 'function') {{
-                    l.setStyle({{
-                        fillColor: colormapFn(s)
-                    }});
-                }}
-            }}
-        }});
-
-        // Atualiza o hash na URL para permitir compartilhamento direto
-        if (history.replaceState) {{
-            history.replaceState(null, null, '#' + profileKey);
+        var legendBox = document.querySelector('.legend');
+        if (legendBox) {{
+            L.DomEvent.disableClickPropagation(legendBox);
+            L.DomEvent.disableScrollPropagation(legendBox);
         }}
-    }}
-
-    // Adiciona evento de clique em cada aba de perfil
-    var tabs = document.querySelectorAll('.profile-tab');
-    tabs.forEach(function(tab) {{
-        tab.addEventListener('click', function(e) {{
-            e.stopPropagation();
-            var p = this.getAttribute('data-profile');
-            updateProfile(p);
-        }});
     }});
-
-    // Impede propagação de cliques para o mapa Leaflet
-    var nav = document.getElementById('cria-profile-nav');
-    if (nav) {{
-        L.DomEvent.disableClickPropagation(nav);
-        L.DomEvent.disableScrollPropagation(nav);
-    }}
-
-    var legendBox = document.querySelector('.legend');
-    if (legendBox) {{
-        L.DomEvent.disableClickPropagation(legendBox);
-        L.DomEvent.disableScrollPropagation(legendBox);
-    }}
-
-    // Inicializa o perfil ativo e sincroniza cores imediatamente no carregamento da página
-    var initialHash = window.location.hash.replace('#', '');
-    if (initialHash && profileLabels[initialHash]) {{
-        updateProfile(initialHash);
-    }} else {{
-        updateProfile(currentProfile);
-    }}
 }});
 </script>
 """
@@ -715,4 +763,5 @@ m.get_root().html.add_child(folium.Element(ui_html))
 # Salva arquivo HTML interativo
 output_file = "index.html"
 m.save(output_file)
+
 print(f"\n[SUCESSO] Mapa H3 interativo gerado em: '{output_file}'")
