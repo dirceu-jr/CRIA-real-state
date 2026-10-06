@@ -18,8 +18,8 @@ import branca.colormap as cm
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 
 # Distância de expansão em metros além dos limites do bairro base (Buffer métrico)
-# 0 = apenas o bairro estrito | 4500 = 4.5 km além do limite do Centro
-BUFFER_METROS = 4500
+# 0 = apenas o bairro estrito | 5000 = 5 km além do limite do Centro
+BUFFER_METROS = 5000
 
 # Resoluções do Uber H3:
 # - Resolução 8: aresta ~461m (área ~0.74 km²) - Ideal para visão macro municipal
@@ -27,8 +27,8 @@ BUFFER_METROS = 4500
 # - Resolução 10: aresta ~65m (área ~0.015 km²) - Hiper-local (quarteirão a quarteirão)
 H3_RESOLUTION = 10
 
-# Arquivo OSM PBF local (Geofabrik)
-PBF_FILE = "sul-260928.osm.pbf"
+# Arquivo OSM PBF local (Geofabrik https://download.geofabrik.de/south-america/brazil/sul.html)
+PBF_FILE = "data/sul-261005.osm.pbf"
 os.makedirs("cache", exist_ok=True)
 cache_file = f"cache/amenities_buffer_{BUFFER_METROS}m.parquet"
 
@@ -58,74 +58,74 @@ print(f"Sistema de coordenadas métrico adotado: {target_crs}")
 # 2. PERFIS DE CLIENTES E EXTRAÇÃO DE AMENIDADES VIA PBF (GEOFABRIK)
 # ==============================================================================
 CUSTOMER_PROFILES = {
-    "geral": {
+    "general": {
         "name": "Geral",
         "description": "Geral (Equilibrado)",
         "label": "Índice de Atratividade (0 a 100)",
         "icon": "⚖️",
         "weights": {
-            "transporte": {"weight": 3.0, "decay_m": 500},
-            "parques": {"weight": 2.5, "decay_m": 600},
-            "restaurantes_cafes": {"weight": 2.0, "decay_m": 400},
-            "mercados": {"weight": 2.5, "decay_m": 600},
-            "saude": {"weight": 2.0, "decay_m": 500},
-            "educacao": {"weight": 2.0, "decay_m": 700},
+            "transport": {"weight": 3.0, "decay_m": 500},
+            "parks": {"weight": 2.5, "decay_m": 600},
+            "restaurants_and_cafes": {"weight": 2.0, "decay_m": 400},
+            "markets": {"weight": 2.5, "decay_m": 600},
+            "health": {"weight": 2.0, "decay_m": 500},
+            "education": {"weight": 2.0, "decay_m": 700},
         }
     },
-    "familia": {
+    "family": {
         "name": "Família",
         "description": "Família com Filhos",
         "label": "Índice Família (0 a 100)",
         "icon": "👨‍👩‍👧‍👦",
         "weights": {
-            "educacao": {"weight": 4.5, "decay_m": 900},
-            "parques": {"weight": 3.5, "decay_m": 800},
-            "saude": {"weight": 2.5, "decay_m": 700},
-            "mercados": {"weight": 2.0, "decay_m": 600},
-            "transporte": {"weight": 1.0, "decay_m": 500},
-            "restaurantes_cafes": {"weight": 0.5, "decay_m": 400},
+            "education": {"weight": 4.5, "decay_m": 900},
+            "parks": {"weight": 3.5, "decay_m": 800},
+            "health": {"weight": 2.5, "decay_m": 700},
+            "markets": {"weight": 2.0, "decay_m": 600},
+            "transport": {"weight": 1.0, "decay_m": 500},
+            "restaurants_and_cafes": {"weight": 0.5, "decay_m": 400},
         }
     },
-    "jovem": {
+    "young": {
         "name": "Jovem Profissional",
         "description": "Jovem Profissional",
         "label": "Índice Jovem Profissional (0 a 100)",
         "icon": "🚀",
         "weights": {
-            "transporte": {"weight": 4.0, "decay_m": 500},
-            "restaurantes_cafes": {"weight": 3.5, "decay_m": 400},
-            "mercados": {"weight": 2.5, "decay_m": 500},
-            "parques": {"weight": 1.5, "decay_m": 600},
-            "saude": {"weight": 0.5, "decay_m": 500},
-            "educacao": {"weight": 0.0, "decay_m": 500},
+            "transport": {"weight": 4.0, "decay_m": 500},
+            "restaurants_and_cafes": {"weight": 3.5, "decay_m": 400},
+            "markets": {"weight": 2.5, "decay_m": 500},
+            "parks": {"weight": 1.5, "decay_m": 600},
+            "health": {"weight": 0.5, "decay_m": 500},
+            "education": {"weight": 0.0, "decay_m": 500},
         }
     },
-    "melhor_idade": {
+    "elderly": {
         "name": "Melhor Idade",
         "description": "Melhor Idade / Aposentados",
         "label": "Índice Melhor Idade (0 a 100)",
         "icon": "🌿",
         "weights": {
-            "saude": {"weight": 4.5, "decay_m": 500},
-            "parques": {"weight": 3.5, "decay_m": 600},
-            "mercados": {"weight": 3.0, "decay_m": 500},
-            "transporte": {"weight": 1.0, "decay_m": 400},
-            "restaurantes_cafes": {"weight": 0.5, "decay_m": 400},
-            "educacao": {"weight": 0.0, "decay_m": 500},
+            "health": {"weight": 4.5, "decay_m": 500},
+            "parks": {"weight": 3.5, "decay_m": 600},
+            "markets": {"weight": 3.0, "decay_m": 500},
+            "transport": {"weight": 1.0, "decay_m": 400},
+            "restaurants_and_cafes": {"weight": 0.5, "decay_m": 400},
+            "education": {"weight": 0.0, "decay_m": 500},
         }
     },
-    "investidor": {
+    "investor": {
         "name": "Investidor",
         "description": "Investidor / Locação",
         "label": "Índice Investidor (0 a 100)",
         "icon": "📈",
         "weights": {
-            "transporte": {"weight": 4.0, "decay_m": 500},
-            "mercados": {"weight": 2.5, "decay_m": 500},
-            "educacao": {"weight": 2.5, "decay_m": 800},
-            "restaurantes_cafes": {"weight": 2.0, "decay_m": 400},
-            "saude": {"weight": 1.0, "decay_m": 500},
-            "parques": {"weight": 0.5, "decay_m": 600},
+            "transport": {"weight": 4.0, "decay_m": 500},
+            "markets": {"weight": 2.5, "decay_m": 500},
+            "education": {"weight": 2.5, "decay_m": 800},
+            "restaurants_and_cafes": {"weight": 2.0, "decay_m": 400},
+            "health": {"weight": 1.0, "decay_m": 500},
+            "parks": {"weight": 0.5, "decay_m": 600},
         }
     }
 }
@@ -211,12 +211,12 @@ else:
 
 print("Classificando categorias e construindo índices espaciais KD-Tree...")
 category_filters = {
-    "transporte": (df_amenities["highway"].isin(["bus_stop", "platform"])) | (df_amenities["amenity"] == "bus_station"),
-    "parques": df_amenities["leisure"].isin(["park", "garden", "pitch", "playground"]),
-    "restaurantes_cafes": df_amenities["amenity"].isin(["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"]) | (df_amenities["shop"] == "bakery"),
-    "mercados": df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages"]),
-    "saude": df_amenities["amenity"].isin(["pharmacy", "hospital", "clinic", "doctors", "dentist"]),
-    "educacao": df_amenities["amenity"].isin(["school", "college", "kindergarten", "language_school", "university"]),
+    "transport": (df_amenities["highway"].isin(["bus_stop", "platform"])) | (df_amenities["amenity"] == "bus_station"),
+    "parks": df_amenities["leisure"].isin(["park", "garden", "pitch", "playground"]),
+    "restaurants_and_cafes": df_amenities["amenity"].isin(["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"]) | (df_amenities["shop"] == "bakery"),
+    "markets": df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages"]),
+    "health": df_amenities["amenity"].isin(["pharmacy", "hospital", "clinic", "doctors", "dentist"]),
+    "education": df_amenities["amenity"].isin(["school", "college", "kindergarten", "language_school", "university"]),
 }
 
 for name, filter_mask in category_filters.items():
@@ -290,7 +290,7 @@ for p_key, p_cfg in CUSTOMER_PROFILES.items():
         norm = np.full_like(raw_score, 50.0)
     profile_scores[p_key] = np.round(norm, 1)
 
-default_profile = "geral"
+default_profile = "general"
 normalized_scores = profile_scores[default_profile]
 
 # ==============================================================================
@@ -310,7 +310,7 @@ for cell in hex_cells:
 gdf_data = {
     "h3_id": hex_cells,
     "score": normalized_scores,
-    "perfil_ativo": CUSTOMER_PROFILES[default_profile]["description"],
+    "active_profile": CUSTOMER_PROFILES[default_profile]["description"],
 }
 for p_key in CUSTOMER_PROFILES.keys():
     gdf_data[f"score_{p_key}"] = profile_scores[p_key]
@@ -325,11 +325,12 @@ centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
 m = folium.Map(
     location=[centroid_wgs84.y, centroid_wgs84.x], 
     zoom_start=13 if BUFFER_METROS >= 3000 else (14 if BUFFER_METROS >= 1000 else 15), 
-    tiles=None
+    tiles=None,
+    zoom_control="bottomleft"
 )
 
 # Adiciona título personalizado à página HTML (<title>)
-m.get_root().header.add_child(folium.Element("<title>CRIA Inteligência Imobiliária</title>"))
+m.get_root().header.add_child(folium.Element("<title>Inteligência Imobiliária</title>"))
 
 # Adiciona o basemap fixo em segundo plano (control=False remove a opção do menu de camadas)
 cartodb_key = "cb1_28w3_1_91e338b49cc6497d9db8b8f6"
@@ -343,58 +344,49 @@ folium.TileLayer(
 # Escala de cores profissional (Azul -> Verde -> Amarelo -> Laranja -> Vermelho)
 colormap = cm.LinearColormap(
     colors=["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"],
-    vmin=0, 
-    vmax=100
+    vmin=0,
+    vmax=100.0001
 )
+
 colormap.caption = CUSTOMER_PROFILES[default_profile]["label"]
 colormap.width = 340
 colormap.add_to(m)
-
-# Função segura para obtenção da cor hexadecimal (garantindo limite [0.0, 99.99])
-def get_hex_color(score):
-    try:
-        val = max(0.0, min(99.99, float(score)))
-        return colormap(val)
-    except Exception:
-        return "#d7191c"
 
 # Adiciona a Malha Hexagonal H3 diretamente ao mapa
 h3_layer = folium.GeoJson(
     h3_gdf,
     name="h3_layer",
     style_function=lambda feature: {
-        "fillColor": get_hex_color(feature["properties"]["score"]),
+        "fillColor": colormap(feature["properties"]["score"]),
         "color": "#333333",
         "weight": 1.2,
         "fillOpacity": 0.60,
     },
     highlight_function=lambda feature: {
-        "fillColor": get_hex_color(feature["properties"]["score"]),
+        "fillColor": colormap(feature["properties"]["score"]),
         "color": "#ffffff",
         "weight": 3,
         "fillOpacity": 0.85,
     },
     tooltip=folium.GeoJsonTooltip(
         fields=[
-            "h3_id", 
-            "perfil_ativo",
-            "score", 
-            "dist_transporte", 
-            "dist_parques", 
-            "dist_mercados", 
-            "dist_restaurantes_cafes", 
-            "dist_saude", 
-            "dist_educacao"
+            "active_profile",
+            "score",
+            "dist_transport",
+            "dist_parks",
+            "dist_markets",
+            "dist_restaurants_and_cafes",
+            "dist_health",
+            "dist_education"
         ],
         aliases=[
-            "ID Célula H3:", 
             "Perfil Analisado:",
-            "Score de Atratividade:", 
-            "Transporte mais próximo:", 
-            "Parque / Praça:", 
-            "Mercado:", 
-            "Restaurante / Café:", 
-            "Saúde / Farmácia:", 
+            "Score de Atratividade:",
+            "Transporte mais próximo:",
+            "Parque / Praça:",
+            "Mercado:",
+            "Restaurante / Café:",
+            "Saúde / Farmácia:",
             "Escola / Educação:"
         ],
         localize=True,
@@ -509,6 +501,54 @@ ui_html = f"""
     font-size: 13px;
 }}
 
+/* Caixa e Fundo Branco do Colormap (Legenda) */
+.legend.leaflet-control {{
+    background: rgba(255, 255, 255, 0.96) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 10px 14px 15px 14px;
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    margin-top: 14px !important;
+    margin-right: 14px !important;
+    pointer-events: auto;
+    transition: all 0.2s ease;
+}}
+
+.legend svg {{
+    overflow: visible;
+    display: block;
+}}
+
+.legend text {{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+    user-select: none;
+}}
+
+.legend text.caption {{
+    font-weight: 700 !important;
+    font-size: 11.5px !important;
+    fill: #0f172a !important;
+    letter-spacing: 0.2px;
+    transform: translateY(6px);
+    -webkit-transform: translateY(6px);
+}}
+
+.legend .tick text {{
+    font-size: 10px !important;
+    font-weight: 500 !important;
+    fill: #64748b !important;
+}}
+
+.legend .tick line {{
+    stroke: #cbd5e1 !important;
+}}
+
+.legend path.domain {{
+    display: none;
+}}
+
 @media (max-width: 768px) {{
     .cria-top-container {{
         top: 8px;
@@ -530,7 +570,32 @@ ui_html = f"""
         font-size: 11px;
     }}
     .leaflet-top.leaflet-right {{
-        margin-top: 82px;
+        left: 0;
+        right: 0;
+        width: 100%;
+        margin-top: 84px;
+        display: flex;
+        justify-content: center;
+        pointer-events: none;
+    }}
+    .legend.leaflet-control {{
+        float: none !important;
+        margin: 0 !important;
+        transform-origin: center top;
+        transform: scale(0.9);
+        pointer-events: auto;
+    }}
+}}
+
+@media (max-width: 480px) {{
+    .legend.leaflet-control {{
+        transform: scale(0.82);
+    }}
+}}
+
+@media (max-width: 380px) {{
+    .legend.leaflet-control {{
+        transform: scale(0.75);
     }}
 }}
 </style>
@@ -541,32 +606,11 @@ window.addEventListener('load', function() {{
     var colormapObj = window['{colormap_var}'];
     if (!h3Layer || !colormapObj) return;
 
-    // Corrige bug de borda superior do d3.scale.threshold (ex: score = 100.0)
-    // No D3 v3, threshold scale com N limites requer N+1 faixas de cores.
-    // Como a Branca cria domain e range de mesmo tamanho (500), qualquer valor >= 100
-    // acessa range[500] (undefined), fazendo o Leaflet usar options.color (#333333, cinza).
-    if (colormapObj && colormapObj.color && colormapObj.color.range && colormapObj.color.domain) {{
-        var dom = colormapObj.color.domain();
-        var rng = colormapObj.color.range();
-        if (dom.length === rng.length) {{
-            colormapObj.color.range(rng.concat([rng[rng.length - 1]]));
-        }}
-    }}
-
     var colormapFn = colormapObj.color;
     var currentProfile = '{default_profile}';
 
     var profileLabels = {profile_labels_js};
     var profileDescriptions = {profile_descs_js};
-
-    function getSafeColor(score) {{
-        if (score === undefined || score === null || isNaN(score)) return "#d7191c";
-        var val = parseFloat(score);
-        var clamped = Math.max(0.0, Math.min(99.99, val));
-        var col = colormapFn(clamped);
-        if (!col) col = colormapFn(val);
-        return col || "#d7191c";
-    }}
 
     function updateProfile(profileKey) {{
         if (!profileLabels[profileKey]) return;
@@ -592,7 +636,7 @@ window.addEventListener('load', function() {{
         window['{layer_var}_styler'] = function(feature) {{
             var score = feature.properties['score_' + currentProfile];
             return {{
-                fillColor: getSafeColor(score),
+                fillColor: colormapFn(score),
                 color: "#333333",
                 weight: 1.2,
                 fillOpacity: 0.60
@@ -602,7 +646,7 @@ window.addEventListener('load', function() {{
         window['{layer_var}_highlighter'] = function(feature) {{
             var score = feature.properties['score_' + currentProfile];
             return {{
-                fillColor: getSafeColor(score),
+                fillColor: colormapFn(score),
                 color: "#ffffff",
                 weight: 3,
                 fillOpacity: 0.85
@@ -617,10 +661,10 @@ window.addEventListener('load', function() {{
             if (l.feature && l.feature.properties) {{
                 var s = l.feature.properties[propKey];
                 l.feature.properties.score = s;
-                l.feature.properties.perfil_ativo = profileDescriptions[currentProfile];
+                l.feature.properties.active_profile = profileDescriptions[currentProfile];
                 if (typeof l.setStyle === 'function') {{
                     l.setStyle({{
-                        fillColor: getSafeColor(s)
+                        fillColor: colormapFn(s)
                     }});
                 }}
             }}
@@ -647,6 +691,12 @@ window.addEventListener('load', function() {{
     if (nav) {{
         L.DomEvent.disableClickPropagation(nav);
         L.DomEvent.disableScrollPropagation(nav);
+    }}
+
+    var legendBox = document.querySelector('.legend');
+    if (legendBox) {{
+        L.DomEvent.disableClickPropagation(legendBox);
+        L.DomEvent.disableScrollPropagation(legendBox);
     }}
 
     // Inicializa o perfil ativo e sincroniza cores imediatamente no carregamento da página
