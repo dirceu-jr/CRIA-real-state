@@ -375,7 +375,7 @@ category_meta_js = json.dumps(CATEGORY_METADATA, ensure_ascii=False)
 
 ui_html = f"""
 <div class="cria-top-container">
-  <div class="map-city-header">Campo Largo/PR</div>
+  <div class="map-city-header">Campo Largo, PR</div>
   <div class="cria-profile-nav" id="cria-profile-nav">
     {profile_buttons_html}
   </div>
@@ -510,8 +510,8 @@ ui_html = f"""
 
 .legend text.caption {{
     font-weight: 700 !important;
-    font-size: 11.5px !important;
-    fill: #0f172a !important;
+    font-size: 11px !important;
+    fill: #1e293b !important;
     letter-spacing: 0.2px;
     transform: translateY(6px);
     -webkit-transform: translateY(6px);
@@ -524,11 +524,15 @@ ui_html = f"""
 }}
 
 .legend .tick line {{
-    stroke: #cbd5e1 !important;
+    display: none;
 }}
 
 .legend path.domain {{
-    display: none;
+    stroke: #000000 !important;
+    stroke-width: 1px !important;
+    stroke-linecap: butt !important;
+    fill: none;
+    shape-rendering: crispEdges;
 }}
 
 @media (max-width: 768px) {{
@@ -596,6 +600,17 @@ window.addEventListener('load', function() {{
         var mapInstance = window['{map_var}'];
         var colormapObj = window['{colormap_var}'];
         if (!mapInstance || !colormapObj) return;
+
+        // Remove os pequenos pontos (outer ticks) nas extremidades 0 e 100 da barra
+        var domainPath = document.querySelector('.legend path.domain');
+        if (domainPath) {{
+            var d = domainPath.getAttribute('d');
+            if (d) {{
+                var match = d.match(/H(\d+(?:\.\d+)?)/);
+                var w = match ? match[1] : '290';
+                domainPath.setAttribute('d', 'M0,0H' + w);
+            }}
+        }}
 
         var colormapFn = colormapObj.color;
         var currentProfile = '{default_profile}';

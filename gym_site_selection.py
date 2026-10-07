@@ -437,7 +437,7 @@ profile_buttons_html = "".join([
 
 ui_html = f"""
 <div class="cria-top-container">
-  <div class="map-city-header">Campo Largo / PR</div>
+  <div class="map-city-header">Campo Largo, PR</div>
   
   <div class="cria-profile-nav" id="cria-profile-nav">
     {profile_buttons_html}
@@ -612,22 +612,57 @@ ui_html = f"""
     white-space: nowrap;
 }}
 
-/* Ajuste da Legenda no Top-Right */
+/* Caixa e Fundo Branco do Colormap (Legenda) */
 .legend.leaflet-control {{
     background: rgba(255, 255, 255, 0.94) !important;
-    backdrop-filter: blur(12px) !important;
-    -webkit-backdrop-filter: blur(12px) !important;
-    padding: 8px 14px 12px 14px !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 10px 14px 15px 14px !important;
     border-radius: 14px !important;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12) !important;
     border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    margin-top: 14px !important;
+    margin-right: 14px !important;
     max-width: 90vw !important;
+    pointer-events: auto;
+    transition: all 0.2s ease;
+}}
+
+.legend svg {{
+    overflow: visible;
+    display: block;
+}}
+
+.legend text {{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+    user-select: none;
 }}
 
 .legend text.caption {{
-    font-size: 11px !important;
     font-weight: 700 !important;
-    fill: #0f172a !important;
+    font-size: 11px !important;
+    fill: #1e293b !important;
+    letter-spacing: 0.2px;
+    transform: translateY(6px);
+    -webkit-transform: translateY(6px);
+}}
+
+.legend .tick text {{
+    font-size: 10px !important;
+    font-weight: 500 !important;
+    fill: #64748b !important;
+}}
+
+.legend .tick line {{
+    display: none;
+}}
+
+.legend path.domain {{
+    stroke: #000000 !important;
+    stroke-width: 1px !important;
+    stroke-linecap: butt !important;
+    fill: none;
+    shape-rendering: crispEdges;
 }}
 
 /* Responsividade Mobile */
@@ -674,6 +709,17 @@ window.addEventListener('load', function() {{
         var mapInstance = window['{map_var}'];
         var colormapObj = window['{colormap_var}'];
         if (!mapInstance || !colormapObj) return;
+
+        // Remove os pequenos pontos (outer ticks) nas extremidades 0 e 100 da barra
+        var domainPath = document.querySelector('.legend path.domain');
+        if (domainPath) {{
+            var d = domainPath.getAttribute('d');
+            if (d) {{
+                var match = d.match(/H(\d+(?:\.\d+)?)/);
+                var w = match ? match[1] : '290';
+                domainPath.setAttribute('d', 'M0,0H' + w);
+            }}
+        }}
 
         var colormapFn = colormapObj.color;
         var currentProfile = '{default_profile}';
