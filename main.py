@@ -636,6 +636,7 @@ window.addEventListener('load', function() {{
                     fillColor: colormapFn(score),
                     color: "#333333",
                     weight: 1.2,
+                    opacity: 0.60,
                     fillOpacity: 0.60
                 }});
 
@@ -654,6 +655,7 @@ window.addEventListener('load', function() {{
                         fillColor: colormapFn(s),
                         color: "#ffffff",
                         weight: 3,
+                        opacity: 1.0,
                         fillOpacity: 0.85
                     }});
                 }});
@@ -664,6 +666,7 @@ window.addEventListener('load', function() {{
                         fillColor: colormapFn(s),
                         color: "#333333",
                         weight: 1.2,
+                        opacity: 0.60,
                         fillOpacity: 0.60
                     }});
                 }});
@@ -697,7 +700,9 @@ window.addEventListener('load', function() {{
             h3Layer.eachLayer(function(poly) {{
                 var s = newScores[poly.cellIdx];
                 poly.setStyle({{
-                    fillColor: colormapFn(s)
+                    fillColor: colormapFn(s),
+                    opacity: 0.60,
+                    fillOpacity: 0.60
                 }});
             }});
 
