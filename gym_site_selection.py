@@ -412,39 +412,12 @@ colormap.add_to(m)
 # 10. CAMADA DE MARCADORES: ACADEMIAS EXISTENTES
 # ==============================================================================
 print("Adicionando marcadores das academias concorrentes...")
-gyms_group = folium.FeatureGroup(name="🏋️ Academias Existentes (Concorrentes)", show=True)
-
 for _, gym in df_gyms.iterrows():
-    popup_html = f"""
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; width: 230px; padding: 4px;">
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-            <span style="font-size: 20px;">🏋️</span>
-            <strong style="font-size: 14px; color: #111;">{gym['name']}</strong>
-        </div>
-        <div style="background: #eef2f6; color: #1e3a8a; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px; display: inline-block; margin-bottom: 8px;">
-            {gym['category']}
-        </div>
-        <div style="font-size: 12px; color: #555; line-height: 1.4;">
-            📍 <b>Endereço:</b><br>{gym['address']}
-        </div>
-    </div>
-    """
-    
-    icon_color = "red" if "Low-Cost" in gym["category"] else "darkblue"
-    
     folium.Marker(
         location=[gym["lat"], gym["lon"]],
-        popup=folium.Popup(popup_html, max_width=280),
         tooltip=f"🏋️ {gym['name']} ({gym['category']})",
-        icon=folium.Icon(color=icon_color, icon="dumbbell", prefix="fa")
-    ).add_to(gyms_group)
-
-gyms_group.add_to(m)
-
-# Controle de Camadas Nativo do Folium
-layer_control = folium.LayerControl(position="topleft", collapsed=False)
-layer_control.add_to(m)
-layer_control_var = layer_control.get_name()
+        icon=folium.Icon(color="darkblue", icon="dumbbell", prefix="fa")
+    ).add_to(m)
 
 # ==============================================================================
 # 11. INTERFACE MODERNA (UI): NAVEGAÇÃO DE PERFIS & SLIDER DE OPACIDADE
@@ -468,12 +441,7 @@ for k, v in GYM_PROFILES.items():
 ui_html = f"""
 <div id="cria-gym-nav">
     <div class="nav-brand">
-        <div class="brand-title">
-            <span class="brand-logo">🏋️ CRIA Fit</span>
-            <span class="brand-badge">Site Selection</span>
-        </div>
         <div class="brand-city">Campo Largo / PR</div>
-        <div class="brand-sub">Inteligência de Expansão & Geomarketing de Academias</div>
     </div>
     
     <div class="profile-tabs-container">
@@ -488,7 +456,7 @@ ui_html = f"""
             <span>Opacidade H3:</span>
             <span id="opacity-val">60%</span>
         </label>
-        <input type="range" id="opacity-range" min="10" max="100" value="60" step="5">
+        <input type="range" id="opacity-range" min="0" max="100" value="60" step="5">
     </div>
 </div>
 
@@ -504,14 +472,15 @@ ui_html = f"""
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: rgba(15, 23, 42, 0.90);
+    background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     padding: 8px 16px 10px 16px;
     border-radius: 18px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 22px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    color: #ffffff;
+    color: #0f172a;
     max-width: 95vw;
     pointer-events: auto;
 }}
@@ -521,43 +490,10 @@ ui_html = f"""
     margin-bottom: 6px;
 }}
 
-.brand-title {{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-}}
-
-.brand-logo {{
-    font-size: 15px;
-    font-weight: 800;
-    letter-spacing: 0.5px;
-    background: linear-gradient(135deg, #f59e0b, #ef4444);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-}}
-
-.brand-badge {{
-    background: rgba(239, 68, 68, 0.25);
-    color: #fca5a5;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    padding: 2px 7px;
-    border-radius: 6px;
-    border: 1px solid rgba(239, 68, 68, 0.4);
-}}
-
 .brand-city {{
-    font-size: 12px;
-    font-weight: 600;
-    color: #cbd5e1;
-    margin-top: 1px;
-}}
-
-.brand-sub {{
-    font-size: 11px;
-    color: #94a3b8;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #0f172a;
     margin-top: 1px;
 }}
 
@@ -584,9 +520,9 @@ ui_html = f"""
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #cbd5e1;
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid rgba(0, 0, 0, 0.06);
     padding: 6px 12px;
     border-radius: 12px;
     font-size: 12px;
@@ -597,16 +533,16 @@ ui_html = f"""
 }}
 
 .profile-tab:hover {{
-    background: rgba(255, 255, 255, 0.16);
-    color: #ffffff;
+    background: #e2e8f0;
+    color: #0f172a;
     transform: translateY(-1px);
 }}
 
 .profile-tab.active {{
-    background: linear-gradient(135deg, #ef4444, #b91c1c);
+    background: linear-gradient(135deg, #ef4444, #dc2626);
     color: #ffffff;
-    border-color: rgba(255, 255, 255, 0.35);
-    box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
+    border-color: rgba(239, 68, 68, 0.4);
+    box-shadow: 0 3px 12px rgba(239, 68, 68, 0.35);
 }}
 
 .opacity-container {{
@@ -614,21 +550,22 @@ ui_html = f"""
     align-items: center;
     gap: 10px;
     margin-top: 4px;
-    padding-top: 4px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 5px;
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
     width: 100%;
     justify-content: center;
 }}
 
 .opacity-label {{
     font-size: 11px;
-    color: #94a3b8;
+    font-weight: 600;
+    color: #64748b;
     display: flex;
     gap: 4px;
 }}
 
 .opacity-label span#opacity-val {{
-    color: #f87171;
+    color: #ef4444;
     font-weight: 700;
 }}
 
@@ -638,7 +575,7 @@ ui_html = f"""
     width: 130px;
     height: 5px;
     border-radius: 5px;
-    background: rgba(255, 255, 255, 0.2);
+    background: #e2e8f0;
     outline: none;
     cursor: pointer;
 }}
@@ -651,7 +588,7 @@ ui_html = f"""
     border-radius: 50%;
     background: #ef4444;
     cursor: pointer;
-    box-shadow: 0 0 5px rgba(0,0,0,0.5);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }}
 
 /* Tooltip Customizado */
@@ -738,12 +675,6 @@ window.addEventListener('load', function() {{
 
         var h3Layer = L.featureGroup().addTo(mapInstance);
 
-        // Conecta ao LayerControl nativo do Folium se presente
-        var layerControlObj = window['{layer_control_var}'];
-        if (layerControlObj && typeof layerControlObj.addOverlay === 'function') {{
-            layerControlObj.addOverlay(h3Layer, "Malha H3 - Potencial de Mercado");
-        }}
-
         function buildTooltipHtml(cellIdx) {{
             if (!window.H3_DATA) return '';
             var cellId = window.H3_DATA.cells[cellIdx];
@@ -796,6 +727,7 @@ window.addEventListener('load', function() {{
                     fillColor: colormapFn(score),
                     color: "#333333",
                     weight: 1.2,
+                    opacity: currentOpacity,
                     fillOpacity: currentOpacity
                 }});
 
@@ -814,6 +746,7 @@ window.addEventListener('load', function() {{
                         fillColor: colormapFn(s),
                         color: "#ffffff",
                         weight: 3,
+                        opacity: 1.0,
                         fillOpacity: Math.min(1.0, currentOpacity + 0.25)
                     }});
                 }});
@@ -824,6 +757,7 @@ window.addEventListener('load', function() {{
                         fillColor: colormapFn(s),
                         color: "#333333",
                         weight: 1.2,
+                        opacity: currentOpacity,
                         fillOpacity: currentOpacity
                     }});
                 }});
@@ -858,6 +792,7 @@ window.addEventListener('load', function() {{
                 var s = newScores[poly.cellIdx];
                 poly.setStyle({{
                     fillColor: colormapFn(s),
+                    opacity: currentOpacity,
                     fillOpacity: currentOpacity
                 }});
             }});
@@ -898,6 +833,7 @@ window.addEventListener('load', function() {{
                 
                 h3Layer.eachLayer(function(poly) {{
                     poly.setStyle({{
+                        opacity: currentOpacity,
                         fillOpacity: currentOpacity
                     }});
                 }});
