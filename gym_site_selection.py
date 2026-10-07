@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import pandas as pd
 import pyogrio
 import osmnx as ox
@@ -341,46 +342,25 @@ for p_key, p_cfg in GYM_PROFILES.items():
 default_profile = "white_space"
 
 # ==============================================================================
-# 8. CONSTRUÇÃO DO GEODATAFRAME H3 COM POLÍGONOS
+# 8. EMPACOTAMENTO COMPACTO H3 E DADOS DE SITE SELECTION
 # ==============================================================================
-print("Construindo polígonos dos hexágonos H3...")
-hex_polys = []
-for h in hex_ids:
-    if hasattr(h3, 'cell_to_boundary'):
-        boundary = h3.cell_to_boundary(h)
-    else:
-        boundary = h3.h3_to_geo_boundary(h)
-    poly = Polygon([(p[1], p[0]) for p in boundary])
-    hex_polys.append(poly)
+print("Empacotando base de dados H3 compacta e inicializando mapa interativo...")
 
-# Status de mercado textual para o tooltip
-market_statuses = []
-for dist, score_ws in zip(distances["concorrente"], scores_by_profile["white_space"]):
-    if dist < 450:
-        market_statuses.append("🔴 Saturado (Concorrência Imediata)")
-    elif dist < 1000:
-        market_statuses.append("🟡 Disputado (Concorrência Próxima)")
-    elif score_ws >= 40:
-        market_statuses.append("🟢 Alta Oportunidade (White Space)")
-    else:
-        market_statuses.append("⚪ Baixa Densidade / Periférico")
-
-h3_gdf = gpd.GeoDataFrame({
-    "h3_id": hex_ids,
-    "score": scores_by_profile[default_profile],
-    "perfil_ativo": GYM_PROFILES[default_profile]["description"],
-    "status_mercado": market_statuses,
-    "concorrente_prox": nearest_gym_col,
-    "dist_concorrente": [f"{int(d)} m" for d in distances["concorrente"]],
-    "dist_transporte": [f"{int(d)} m" for d in distances["transporte"]],
-    "dist_mercados": [f"{int(d)} m" for d in distances["mercados"]],
-    "dist_parques": [f"{int(d)} m" for d in distances["parques"]],
-    "dist_educacao": [f"{int(d)} m" for d in distances["educacao"]],
-    "dist_restaurantes": [f"{int(d)} m" for d in distances["restaurantes_cafes"]],
-}, geometry=hex_polys, crs=4326)
-
-for p_key, p_scores in scores_by_profile.items():
-    h3_gdf[f"score_{p_key}"] = p_scores
+h3_payload = {
+    "cells": hex_ids,
+    "scores": {k: [round(float(v), 1) for v in scores] for k, scores in scores_by_profile.items()},
+    "dists": {
+        "concorrente": [int(d) for d in distances["concorrente"]],
+        "transporte": [int(d) for d in distances["transporte"]],
+        "mercados": [int(d) for d in distances["mercados"]],
+        "parques": [int(d) for d in distances["parques"]],
+        "educacao": [int(d) for d in distances["educacao"]],
+        "restaurantes": [int(d) for d in distances["restaurantes_cafes"]],
+    },
+    "nearest_gym": [int(idx) for idx in gym_indices],
+    "gym_names": gym_names,
+}
+json_data_str = json.dumps(h3_payload, separators=(',', ':'), ensure_ascii=False)
 
 # ==============================================================================
 # 9. MAPA INTERATIVO FOLIUM
@@ -397,6 +377,12 @@ m = folium.Map(
 )
 
 m.get_root().header.add_child(folium.Element("<title>Expansão de Academias</title>"))
+
+# Biblioteca cliente Uber H3 para reconstrução vetorial no frontend
+m.get_root().header.add_child(folium.JavascriptLink("https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"))
+
+# Embute diretamente os dados compactos no HTML (arquivo único autocontido)
+m.get_root().header.add_child(folium.Element(f"<script>window.H3_DATA = {json_data_str};</script>"))
 
 cartodb_key = "cb1_28w3_1_91e338b49cc6497d9db8b8f6"
 tiles_url = f"https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r}}.png?key={cartodb_key}"
@@ -415,55 +401,6 @@ colormap = cm.LinearColormap(
 colormap.caption = GYM_PROFILES[default_profile]["label"]
 colormap.width = 340
 colormap.add_to(m)
-
-# Camada H3
-h3_layer = folium.GeoJson(
-    h3_gdf,
-    name="Malha H3 - Potencial de Mercado",
-    style_function=lambda feature: {
-        "fillColor": colormap(feature["properties"]["score"]),
-        "color": "#333333",
-        "weight": 1.2,
-        "fillOpacity": 0.60,
-    },
-    highlight_function=lambda feature: {
-        "fillColor": colormap(feature["properties"]["score"]),
-        "color": "#ffffff",
-        "weight": 3,
-        "fillOpacity": 0.85,
-    },
-    tooltip=folium.GeoJsonTooltip(
-        fields=[
-            "h3_id", 
-            "perfil_ativo",
-            "score", 
-            "status_mercado",
-            "concorrente_prox",
-            "dist_concorrente",
-            "dist_transporte", 
-            "dist_mercados", 
-            "dist_parques", 
-            "dist_educacao", 
-            "dist_restaurantes"
-        ],
-        aliases=[
-            "<b>H3 Hex ID:</b>",
-            "<b>Perfil Analisado:</b>",
-            "<b>Score Potencial (0-100):</b>",
-            "<b>Diagnóstico de Mercado:</b>",
-            "<b>Academia Mais Próxima:</b>",
-            "<b>Dist. Concorrente:</b>",
-            "<b>Dist. Transporte Público:</b>",
-            "<b>Dist. Mercados / Varejo:</b>",
-            "<b>Dist. Parques / Áreas Verdes:</b>",
-            "<b>Dist. Escolas / Faculdades:</b>",
-            "<b>Dist. Restaurantes / Cafés:</b>"
-        ],
-        localize=True,
-        sticky=True
-    )
-)
-h3_layer.add_to(m)
 
 # ==============================================================================
 # 10. CAMADA DE MARCADORES: ACADEMIAS EXISTENTES
@@ -499,16 +436,18 @@ for _, gym in df_gyms.iterrows():
 gyms_group.add_to(m)
 
 # Controle de Camadas Nativo do Folium
-folium.LayerControl(position="topleft", collapsed=False).add_to(m)
+layer_control = folium.LayerControl(position="topleft", collapsed=False)
+layer_control.add_to(m)
+layer_control_var = layer_control.get_name()
 
 # ==============================================================================
 # 11. INTERFACE MODERNA (UI): NAVEGAÇÃO DE PERFIS & SLIDER DE OPACIDADE
 # ==============================================================================
-layer_var = h3_layer.get_name()
+map_var = m.get_name()
 colormap_var = colormap.get_name()
 
-profile_labels_js = "{" + ", ".join([f"'{k}': '{v['label']}'" for k, v in GYM_PROFILES.items()]) + "}"
-profile_descs_js = "{" + ", ".join([f"'{k}': '{v['description']}'" for k, v in GYM_PROFILES.items()]) + "}"
+profile_labels_js = json.dumps({k: v["label"] for k, v in GYM_PROFILES.items()}, ensure_ascii=False)
+profile_descs_js = json.dumps({k: v["description"] for k, v in GYM_PROFILES.items()}, ensure_ascii=False)
 
 tabs_html = ""
 for k, v in GYM_PROFILES.items():
@@ -709,6 +648,29 @@ ui_html = f"""
     box-shadow: 0 0 5px rgba(0,0,0,0.5);
 }}
 
+/* Tooltip Customizado */
+.foliumtooltip table {{
+    margin: auto;
+    border-collapse: collapse;
+}}
+.foliumtooltip tr {{
+    text-align: left;
+}}
+.foliumtooltip th {{
+    padding: 2px 10px 2px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #475569;
+    white-space: nowrap;
+}}
+.foliumtooltip td {{
+    padding: 2px 2px 2px 6px;
+    font-size: 11px;
+    color: #0f172a;
+    text-align: right;
+    white-space: nowrap;
+}}
+
 /* Ajuste da Legenda no Top-Right */
 .legend.leaflet-control {{
     padding: 6px 10px !important;
@@ -748,122 +710,201 @@ ui_html = f"""
 
 <script>
 window.addEventListener('load', function() {{
-    var h3Layer = {layer_var};
-    var colormapObj = window['{colormap_var}'];
-    if (!h3Layer || !colormapObj) return;
-
-    var colormapFn = colormapObj.color;
-    var currentProfile = '{default_profile}';
-    var currentOpacity = 0.60;
-
-    var profileLabels = {profile_labels_js};
-    var profileDescriptions = {profile_descs_js};
-
-    function updateProfile(profileKey) {{
-        if (!profileLabels[profileKey]) return;
-        currentProfile = profileKey;
-
-        // Atualiza abas
-        var tabs = document.querySelectorAll('.profile-tab');
-        tabs.forEach(function(tab) {{
-            if (tab.getAttribute('data-profile') === profileKey) {{
-                tab.classList.add('active');
-            }} else {{
-                tab.classList.remove('active');
-            }}
-        }});
-
-        // Atualiza legenda
-        var legendText = d3.select('.legend text.caption');
-        if (!legendText.empty()) {{
-            legendText.text(profileLabels[profileKey]);
-        }}
-
-        // Atualiza styler e highlighter
-        window['{layer_var}_styler'] = function(feature) {{
-            var score = feature.properties['score_' + currentProfile];
-            return {{
-                fillColor: colormapFn(score),
-                color: "#333333",
-                weight: 1.2,
-                fillOpacity: currentOpacity
-            }};
-        }};
-
-        window['{layer_var}_highlighter'] = function(feature) {{
-            var score = feature.properties['score_' + currentProfile];
-            return {{
-                fillColor: colormapFn(score),
-                color: "#ffffff",
-                weight: 3,
-                fillOpacity: Math.min(1.0, currentOpacity + 0.25)
-            }};
-        }};
-
-        h3Layer.options.style = window['{layer_var}_styler'];
-
-        var propKey = 'score_' + currentProfile;
-        h3Layer.eachLayer(function(l) {{
-            if (l.feature && l.feature.properties) {{
-                var s = l.feature.properties[propKey];
-                l.feature.properties.score = s;
-                l.feature.properties.perfil_ativo = profileDescriptions[currentProfile];
-                if (typeof l.setStyle === 'function') {{
-                    l.setStyle({{
-                        fillColor: colormapFn(s),
-                        fillOpacity: currentOpacity
-                    }});
-                }}
-            }}
-        }});
-
-        if (history.replaceState) {{
-            history.replaceState(null, null, '#' + profileKey);
+    function waitForDependencies(callback) {{
+        if (typeof h3 !== 'undefined' && window['{map_var}'] && window['{colormap_var}']) {{
+            callback();
+        }} else {{
+            setTimeout(function() {{ waitForDependencies(callback); }}, 40);
         }}
     }}
 
-    // Cliques nas abas
-    var tabs = document.querySelectorAll('.profile-tab');
-    tabs.forEach(function(tab) {{
-        tab.addEventListener('click', function(e) {{
-            e.stopPropagation();
-            var p = this.getAttribute('data-profile');
-            updateProfile(p);
-        }});
-    }});
+    waitForDependencies(function() {{
+        var mapInstance = window['{map_var}'];
+        var colormapObj = window['{colormap_var}'];
+        if (!mapInstance || !colormapObj) return;
 
-    // Controle de Opacidade Slider
-    var opRange = document.getElementById('opacity-range');
-    var opVal = document.getElementById('opacity-val');
-    if (opRange && opVal) {{
-        opRange.addEventListener('input', function() {{
-            currentOpacity = parseFloat(this.value) / 100.0;
-            opVal.textContent = this.value + '%';
-            
-            h3Layer.eachLayer(function(l) {{
-                if (typeof l.setStyle === 'function') {{
-                    l.setStyle({{
+        var colormapFn = colormapObj.color;
+        var currentProfile = '{default_profile}';
+        var currentOpacity = 0.60;
+
+        var profileLabels = {profile_labels_js};
+        var profileDescriptions = {profile_descs_js};
+
+        var h3Layer = L.featureGroup().addTo(mapInstance);
+
+        // Conecta ao LayerControl nativo do Folium se presente
+        var layerControlObj = window['{layer_control_var}'];
+        if (layerControlObj && typeof layerControlObj.addOverlay === 'function') {{
+            layerControlObj.addOverlay(h3Layer, "Malha H3 - Potencial de Mercado");
+        }}
+
+        function buildTooltipHtml(cellIdx) {{
+            if (!window.H3_DATA) return '';
+            var cellId = window.H3_DATA.cells[cellIdx];
+            var profileDesc = profileDescriptions[currentProfile];
+            var score = window.H3_DATA.scores[currentProfile][cellIdx];
+            var distConc = window.H3_DATA.dists.concorrente[cellIdx];
+            var scoreWs = window.H3_DATA.scores['white_space'][cellIdx];
+
+            var statusMercado = "⚪ Baixa Densidade / Periférico";
+            if (distConc < 450) {{
+                statusMercado = "🔴 Saturado (Concorrência Imediata)";
+            }} else if (distConc < 1000) {{
+                statusMercado = "🟡 Disputado (Concorrência Próxima)";
+            }} else if (scoreWs >= 40) {{
+                statusMercado = "🟢 Alta Oportunidade (White Space)";
+            }}
+
+            var gymName = window.H3_DATA.gym_names[window.H3_DATA.nearest_gym[cellIdx]];
+
+            var formatDist = function(d) {{
+                return (d == null || d < 0 || d === 99999) ? 'N/A' : (d + ' m');
+            }};
+
+            var table = '<table>' +
+                '<tr><th>H3 Hex ID:</th><td><code>' + cellId + '</code></td></tr>' +
+                '<tr><th>Perfil Analisado:</th><td>' + profileDesc + '</td></tr>' +
+                '<tr><th>Score Potencial (0-100):</th><td><b>' + (typeof score === 'number' ? score.toFixed(1) : score) + '</b></td></tr>' +
+                '<tr><th>Diagnóstico de Mercado:</th><td>' + statusMercado + '</td></tr>' +
+                '<tr><th>Academia Mais Próxima:</th><td><b>' + gymName + '</b></td></tr>' +
+                '<tr><th>Dist. Concorrente:</th><td>' + formatDist(distConc) + '</td></tr>' +
+                '<tr><th>Dist. Transporte Público:</th><td>' + formatDist(window.H3_DATA.dists.transporte[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Mercados / Varejo:</th><td>' + formatDist(window.H3_DATA.dists.mercados[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Parques / Áreas Verdes:</th><td>' + formatDist(window.H3_DATA.dists.parques[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Escolas / Faculdades:</th><td>' + formatDist(window.H3_DATA.dists.educacao[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Restaurantes / Cafés:</th><td>' + formatDist(window.H3_DATA.dists.restaurantes[cellIdx]) + '</td></tr>' +
+                '</table>';
+            return table;
+        }}
+
+        function renderH3Hexagons(data) {{
+            var cells = data.cells;
+            var scores = data.scores[currentProfile];
+
+            for (var i = 0; i < cells.length; i++) {{
+                var cellId = cells[i];
+                var boundary = h3.cellToBoundary(cellId);
+                var score = scores[i];
+
+                var poly = L.polygon(boundary, {{
+                    fillColor: colormapFn(score),
+                    color: "#333333",
+                    weight: 1.2,
+                    fillOpacity: currentOpacity
+                }});
+
+                poly.cellIdx = i;
+
+                poly.bindTooltip(function(layer) {{
+                    return buildTooltipHtml(layer.cellIdx);
+                }}, {{
+                    sticky: true,
+                    className: "foliumtooltip"
+                }});
+
+                poly.on('mouseover', function() {{
+                    var s = window.H3_DATA.scores[currentProfile][this.cellIdx];
+                    this.setStyle({{
+                        fillColor: colormapFn(s),
+                        color: "#ffffff",
+                        weight: 3,
+                        fillOpacity: Math.min(1.0, currentOpacity + 0.25)
+                    }});
+                }});
+
+                poly.on('mouseout', function() {{
+                    var s = window.H3_DATA.scores[currentProfile][this.cellIdx];
+                    this.setStyle({{
+                        fillColor: colormapFn(s),
+                        color: "#333333",
+                        weight: 1.2,
                         fillOpacity: currentOpacity
                     }});
+                }});
+
+                h3Layer.addLayer(poly);
+            }}
+        }}
+
+        function updateProfile(profileKey) {{
+            if (!profileLabels[profileKey] || !window.H3_DATA) return;
+            currentProfile = profileKey;
+
+            // Atualiza abas
+            var tabs = document.querySelectorAll('.profile-tab');
+            tabs.forEach(function(tab) {{
+                if (tab.getAttribute('data-profile') === profileKey) {{
+                    tab.classList.add('active');
+                }} else {{
+                    tab.classList.remove('active');
                 }}
             }});
+
+            // Atualiza legenda
+            var legendText = d3.select('.legend text.caption');
+            if (!legendText.empty()) {{
+                legendText.text(profileLabels[profileKey]);
+            }}
+
+            // Atualiza as cores de todas as células H3 na tela instantaneamente
+            var newScores = window.H3_DATA.scores[currentProfile];
+            h3Layer.eachLayer(function(poly) {{
+                var s = newScores[poly.cellIdx];
+                poly.setStyle({{
+                    fillColor: colormapFn(s),
+                    fillOpacity: currentOpacity
+                }});
+            }});
+
+            if (history.replaceState) {{
+                history.replaceState(null, null, '#' + profileKey);
+            }}
+        }}
+
+        // Inicialização com dados H3
+        if (window.H3_DATA) {{
+            renderH3Hexagons(window.H3_DATA);
+            var initialHash = window.location.hash.replace('#', '');
+            if (initialHash && profileLabels[initialHash]) {{
+                updateProfile(initialHash);
+            }} else {{
+                updateProfile(currentProfile);
+            }}
+        }}
+
+        // Cliques nas abas
+        var tabs = document.querySelectorAll('.profile-tab');
+        tabs.forEach(function(tab) {{
+            tab.addEventListener('click', function(e) {{
+                e.stopPropagation();
+                var p = this.getAttribute('data-profile');
+                updateProfile(p);
+            }});
         }});
-    }}
 
-    // Desativa propagação de cliques para o Leaflet
-    var nav = document.getElementById('cria-gym-nav');
-    if (nav) {{
-        L.DomEvent.disableClickPropagation(nav);
-        L.DomEvent.disableScrollPropagation(nav);
-    }}
+        // Controle de Opacidade Slider
+        var opRange = document.getElementById('opacity-range');
+        var opVal = document.getElementById('opacity-val');
+        if (opRange && opVal) {{
+            opRange.addEventListener('input', function() {{
+                currentOpacity = parseFloat(this.value) / 100.0;
+                opVal.textContent = this.value + '%';
+                
+                h3Layer.eachLayer(function(poly) {{
+                    poly.setStyle({{
+                        fillOpacity: currentOpacity
+                    }});
+                }});
+            }});
+        }}
 
-    // Inicialização
-    var initialHash = window.location.hash.replace('#', '');
-    if (initialHash && profileLabels[initialHash]) {{
-        updateProfile(initialHash);
-    }} else {{
-        updateProfile(currentProfile);
-    }}
+        // Desativa propagação de cliques para o Leaflet
+        var nav = document.getElementById('cria-gym-nav');
+        if (nav) {{
+            L.DomEvent.disableClickPropagation(nav);
+            L.DomEvent.disableScrollPropagation(nav);
+        }}
+    }});
 }});
 </script>
 """
@@ -872,4 +913,6 @@ m.get_root().html.add_child(folium.Element(ui_html))
 
 # Salva arquivo HTML interativo
 m.save(output_html)
-print(f"\n[SUCESSO] Mapa de Site Selection para Academias gerado em: '{output_html}'")
+
+html_size_kb = os.path.getsize(output_html) / 1024
+print(f"\n[SUCESSO] Mapa de Site Selection para Academias gerado em: '{output_html}' ({html_size_kb:.1f} KB)")
