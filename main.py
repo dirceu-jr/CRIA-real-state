@@ -8,7 +8,7 @@ import geopandas as gpd
 import numpy as np
 import h3
 from scipy.spatial import cKDTree
-from shapely.geometry import Polygon, mapping
+from shapely.geometry import mapping
 import folium
 import branca.colormap as cm
 
@@ -213,9 +213,9 @@ else:
 print("Classificando categorias e construindo índices espaciais KD-Tree...")
 category_filters = {
     "transport": (df_amenities["highway"].isin(["bus_stop", "platform"])) | (df_amenities["amenity"] == "bus_station"),
-    "parks": df_amenities["leisure"].isin(["park", "garden", "pitch", "playground"]),
+    "parks": df_amenities["leisure"].isin(["park", "garden", "pitch", "playground", "track", "fitness_station", "sports_centre", "stadium"]),
     "restaurants_and_cafes": df_amenities["amenity"].isin(["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"]) | (df_amenities["shop"] == "bakery"),
-    "markets": df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages"]),
+    "markets": df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages", "mall", "department_store"]) | (df_amenities["amenity"] == "marketplace"),
     "health": df_amenities["amenity"].isin(["pharmacy", "hospital", "clinic", "doctors", "dentist"]),
     "education": df_amenities["amenity"].isin(["school", "college", "kindergarten", "language_school", "university"]),
 }

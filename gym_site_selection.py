@@ -1,16 +1,12 @@
 import os
-import re
 import json
-import pandas as pd
-import pyogrio
 import osmnx as ox
 import geopandas as gpd
 import numpy as np
 import h3
 from scipy.spatial import cKDTree
-from shapely.geometry import Polygon, mapping
+from shapely.geometry import mapping
 import folium
-from folium.plugins import FloatImage
 import branca.colormap as cm
 
 # ==============================================================================
@@ -19,7 +15,6 @@ import branca.colormap as cm
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 BUFFER_METROS = 5000
 H3_RESOLUTION = 10
-PBF_FILE = "data/sul-261005.osm.pbf"
 cache_file = "cache/amenities_buffer_5000m.parquet"
 output_html = "gym_site_selection.html"
 
@@ -139,27 +134,32 @@ if os.path.exists(cache_file):
     print(f"Carregando amenidades do cache local: '{cache_file}'...")
     df_amenities = gpd.read_parquet(cache_file)
 else:
-    raise FileNotFoundError(f"Arquivo de amenidades '{cache_file}' não encontrado.")
+    raise FileNotFoundError(
+        f"Arquivo de amenidades '{cache_file}' não encontrado.\n"
+        f"Execute primeiro 'python main.py' para extrair os dados do OpenStreetMap e criar o cache."
+    )
 
 categories = {
     "transporte": df_amenities[
-        (df_amenities["highway"] == "bus_stop") | 
+        (df_amenities["highway"].isin(["bus_stop", "platform"])) | 
         (df_amenities["amenity"] == "bus_station")
     ],
     "mercados": df_amenities[
-        (df_amenities["shop"].isin(["supermarket", "convenience", "bakery", "mall"]))
+        df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages", "mall", "department_store"]) |
+        (df_amenities["amenity"] == "marketplace")
     ],
     "restaurantes_cafes": df_amenities[
-        (df_amenities["amenity"].isin(["restaurant", "cafe"]))
+        df_amenities["amenity"].isin(["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"]) |
+        (df_amenities["shop"] == "bakery")
     ],
     "parques": df_amenities[
-        (df_amenities["leisure"] == "park")
+        df_amenities["leisure"].isin(["park", "garden", "pitch", "playground", "track", "fitness_station", "sports_centre", "stadium"])
     ],
     "educacao": df_amenities[
-        (df_amenities["amenity"].isin(["school", "university"]))
+        df_amenities["amenity"].isin(["school", "college", "kindergarten", "language_school", "university"])
     ],
     "saude": df_amenities[
-        (df_amenities["amenity"].isin(["hospital", "clinic", "pharmacy"]))
+        df_amenities["amenity"].isin(["pharmacy", "hospital", "clinic", "doctors", "dentist"])
     ],
 }
 
@@ -170,6 +170,8 @@ for cat_name, cat_gdf in categories.items():
         coords = np.array([[geom.x, geom.y] for geom in cat_proj.geometry])
         amenity_trees[cat_name] = cKDTree(coords)
         print(f"  • Amenidade '{cat_name}': {len(coords)} pontos indexados.")
+    else:
+        print(f"  • Amenidade '{cat_name}': 0 pontos encontrados.")
 
 # ==============================================================================
 # 5. GERAÇÃO DA MALHA HEXAGONAL H3
@@ -206,9 +208,12 @@ coords_proj = np.array([[geom.x, geom.y] for geom in gdf_centroids_proj.geometry
 # ==============================================================================
 print("Calculando distâncias euclidianas e análise de concorrência...")
 distances = {}
-for cat_name, tree in amenity_trees.items():
-    dists, _ = tree.query(coords_proj)
-    distances[cat_name] = dists
+for cat_name in categories.keys():
+    if cat_name in amenity_trees:
+        dists, _ = amenity_trees[cat_name].query(coords_proj)
+        distances[cat_name] = dists
+    else:
+        distances[cat_name] = np.full(len(hex_ids), 99999.0)
 
 # Distância e nome da academia concorrente mais próxima
 gym_dists, gym_indices = gym_tree.query(coords_proj)
@@ -913,6 +918,4 @@ m.get_root().html.add_child(folium.Element(ui_html))
 
 # Salva arquivo HTML interativo
 m.save(output_html)
-
-html_size_kb = os.path.getsize(output_html) / 1024
-print(f"\n[SUCESSO] Mapa de Site Selection para Academias gerado em: '{output_html}' ({html_size_kb:.1f} KB)")
+print(f"\n[SUCESSO] Mapa de Site Selection para Academias gerado em: '{output_html}'")
