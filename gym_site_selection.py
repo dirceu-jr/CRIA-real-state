@@ -428,42 +428,34 @@ colormap_var = colormap.get_name()
 profile_labels_js = json.dumps({k: v["label"] for k, v in GYM_PROFILES.items()}, ensure_ascii=False)
 profile_descs_js = json.dumps({k: v["description"] for k, v in GYM_PROFILES.items()}, ensure_ascii=False)
 
-tabs_html = ""
-for k, v in GYM_PROFILES.items():
-    active_cls = " active" if k == default_profile else ""
-    tabs_html += f"""
-    <button class="profile-tab{active_cls}" data-profile="{k}">
-        <span class="tab-icon">{v['icon']}</span>
-        <span class="tab-name">{v['name']}</span>
-    </button>
-    """
+profile_buttons_html = "".join([
+    f'<button type="button" class="profile-tab{" active" if k == default_profile else ""}" data-profile="{k}" title="{v["description"]}">'
+    f'<span class="tab-icon">{v["icon"]}</span> {v["name"]}'
+    f'</button>'
+    for k, v in GYM_PROFILES.items()
+])
 
 ui_html = f"""
-<div id="cria-gym-nav">
-    <div class="nav-brand">
-        <div class="brand-city">Campo Largo / PR</div>
-    </div>
-    
-    <div class="profile-tabs-container">
-        <div class="tabs-scroll">
-            {tabs_html}
-        </div>
-    </div>
+<div class="cria-top-container">
+  <div class="map-city-header">Campo Largo / PR</div>
+  
+  <div class="cria-profile-nav" id="cria-profile-nav">
+    {profile_buttons_html}
+  </div>
 
-    <!-- Controle de Opacidade dos Hexágonos -->
-    <div class="opacity-container">
-        <label for="opacity-range" class="opacity-label">
-            <span>Opacidade H3:</span>
-            <span id="opacity-val">60%</span>
-        </label>
-        <input type="range" id="opacity-range" min="0" max="100" value="60" step="5">
-    </div>
+  <div class="map-opacity-control" id="map-opacity-control">
+    <label for="opacity-range" class="opacity-label">
+      <span>Opacidade H3:</span>
+      <span id="opacity-val">60%</span>
+    </label>
+    <input type="range" id="opacity-range" min="0" max="100" value="60" step="5">
+  </div>
 </div>
 
 <style>
 .leaflet-control-attribution {{ display: none !important; }}
 
-#cria-gym-nav {{
+.cria-top-container {{
     position: fixed;
     top: 12px;
     left: 50%;
@@ -472,107 +464,108 @@ ui_html = f"""
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: 7px;
+    pointer-events: none;
+}}
+
+.map-city-header {{
     background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    padding: 8px 16px 10px 16px;
-    border-radius: 18px;
-    box-shadow: 0 4px 22px rgba(0, 0, 0, 0.12);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    padding: 3px 14px;
+    border-radius: 20px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.10);
     border: 1px solid rgba(0, 0, 0, 0.08);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    color: #0f172a;
-    max-width: 95vw;
-    pointer-events: auto;
-}}
-
-.nav-brand {{
-    text-align: center;
-    margin-bottom: 6px;
-}}
-
-.brand-city {{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12.5px;
     font-weight: 700;
     color: #0f172a;
-    margin-top: 1px;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    user-select: none;
 }}
 
-.profile-tabs-container {{
-    width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    padding: 2px 0 6px 0;
-}}
-
-.profile-tabs-container::-webkit-scrollbar {{
-    display: none;
-}}
-
-.tabs-scroll {{
+.cria-profile-nav {{
     display: flex;
-    gap: 6px;
-    justify-content: center;
-    min-width: max-content;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 4px 6px;
+    border-radius: 30px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    pointer-events: auto;
+    user-select: none;
 }}
 
 .profile-tab {{
     display: flex;
     align-items: center;
-    gap: 6px;
-    background: #f1f5f9;
-    color: #475569;
-    border: 1px solid rgba(0, 0, 0, 0.06);
+    gap: 5px;
+    background: transparent;
+    border: none;
+    border-radius: 20px;
     padding: 6px 12px;
-    border-radius: 12px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12px;
     font-weight: 600;
+    color: #475569;
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s ease;
     white-space: nowrap;
 }}
 
 .profile-tab:hover {{
-    background: #e2e8f0;
+    background: #f1f5f9;
     color: #0f172a;
-    transform: translateY(-1px);
 }}
 
 .profile-tab.active {{
-    background: linear-gradient(135deg, #ef4444, #dc2626);
+    background: #0f172a;
     color: #ffffff;
-    border-color: rgba(239, 68, 68, 0.4);
-    box-shadow: 0 3px 12px rgba(239, 68, 68, 0.35);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
 }}
 
-.opacity-container {{
+.profile-tab .tab-icon {{
+    font-size: 13px;
+}}
+
+.map-opacity-control {{
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-top: 4px;
-    padding-top: 5px;
-    border-top: 1px solid rgba(0, 0, 0, 0.08);
-    width: 100%;
-    justify-content: center;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 4px 14px;
+    border-radius: 20px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    pointer-events: auto;
+    user-select: none;
 }}
 
 .opacity-label {{
-    font-size: 11px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 11.5px;
     font-weight: 600;
-    color: #64748b;
+    color: #475569;
     display: flex;
+    align-items: center;
     gap: 4px;
 }}
 
 .opacity-label span#opacity-val {{
-    color: #ef4444;
+    color: #0f172a;
     font-weight: 700;
 }}
 
 #opacity-range {{
     -webkit-appearance: none;
     appearance: none;
-    width: 130px;
+    width: 120px;
     height: 5px;
     border-radius: 5px;
     background: #e2e8f0;
@@ -586,9 +579,14 @@ ui_html = f"""
     width: 13px;
     height: 13px;
     border-radius: 50%;
-    background: #ef4444;
+    background: #0f172a;
     cursor: pointer;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    transition: transform 0.15s ease;
+}}
+
+#opacity-range::-webkit-slider-thumb:hover {{
+    transform: scale(1.15);
 }}
 
 /* Tooltip Customizado */
@@ -616,11 +614,12 @@ ui_html = f"""
 
 /* Ajuste da Legenda no Top-Right */
 .legend.leaflet-control {{
-    padding: 6px 10px !important;
     background: rgba(255, 255, 255, 0.94) !important;
-    backdrop-filter: blur(8px) !important;
-    border-radius: 12px !important;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.18) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    padding: 8px 14px 12px 14px !important;
+    border-radius: 14px !important;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12) !important;
     border: 1px solid rgba(0, 0, 0, 0.08) !important;
     max-width: 90vw !important;
 }}
@@ -628,25 +627,35 @@ ui_html = f"""
 .legend text.caption {{
     font-size: 11px !important;
     font-weight: 700 !important;
-    fill: #1e293b !important;
+    fill: #0f172a !important;
 }}
 
 /* Responsividade Mobile */
 @media (max-width: 768px) {{
-    #cria-gym-nav {{
-        width: 96%;
+    .cria-top-container {{
         top: 8px;
-        padding: 6px 10px 8px 10px;
+        width: 96vw;
     }}
-    .tabs-scroll {{
+    .cria-profile-nav {{
+        max-width: 100%;
+        overflow-x: auto;
         justify-content: flex-start;
+        padding: 4px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }}
+    .cria-profile-nav::-webkit-scrollbar {{
+        display: none;
     }}
     .profile-tab {{
-        padding: 5px 9px;
+        padding: 5px 10px;
         font-size: 11px;
     }}
+    .map-opacity-control {{
+        padding: 3px 12px;
+    }}
     .leaflet-top.leaflet-right {{
-        margin-top: 88px;
+        margin-top: 120px;
     }}
 }}
 </style>
@@ -840,12 +849,12 @@ window.addEventListener('load', function() {{
             }});
         }}
 
-        // Desativa propagação de cliques para o Leaflet
-        var nav = document.getElementById('cria-gym-nav');
-        if (nav) {{
-            L.DomEvent.disableClickPropagation(nav);
-            L.DomEvent.disableScrollPropagation(nav);
-        }}
+        // Impede propagação de cliques para o mapa Leaflet
+        var interactiveControls = document.querySelectorAll('.cria-profile-nav, .map-opacity-control, .legend');
+        interactiveControls.forEach(function(el) {{
+            L.DomEvent.disableClickPropagation(el);
+            L.DomEvent.disableScrollPropagation(el);
+        }});
     }});
 }});
 </script>
