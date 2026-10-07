@@ -15,7 +15,7 @@ import branca.colormap as cm
 place_name = "Centro, Campo Largo, Paraná, Brazil"
 BUFFER_METROS = 5000
 H3_RESOLUTION = 10
-cache_file = "cache/amenities_buffer_5000m.parquet"
+cache_file = f"cache/amenities_buffer_{BUFFER_METROS}m.parquet"
 output_html = "gym_site_selection.html"
 
 print("=" * 70)
@@ -140,25 +140,25 @@ else:
     )
 
 categories = {
-    "transporte": df_amenities[
+    "transport": df_amenities[
         (df_amenities["highway"].isin(["bus_stop", "platform"])) | 
         (df_amenities["amenity"] == "bus_station")
     ],
-    "mercados": df_amenities[
+    "markets": df_amenities[
         df_amenities["shop"].isin(["supermarket", "convenience", "grocery", "beverages", "mall", "department_store"]) |
         (df_amenities["amenity"] == "marketplace")
     ],
-    "restaurantes_cafes": df_amenities[
+    "restaurants_and_cafes": df_amenities[
         df_amenities["amenity"].isin(["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"]) |
         (df_amenities["shop"] == "bakery")
     ],
-    "parques": df_amenities[
+    "parks": df_amenities[
         df_amenities["leisure"].isin(["park", "garden", "pitch", "playground", "track", "fitness_station", "sports_centre", "stadium"])
     ],
-    "educacao": df_amenities[
+    "education": df_amenities[
         df_amenities["amenity"].isin(["school", "college", "kindergarten", "language_school", "university"])
     ],
-    "saude": df_amenities[
+    "health": df_amenities[
         df_amenities["amenity"].isin(["pharmacy", "hospital", "clinic", "doctors", "dentist"])
     ],
 }
@@ -217,7 +217,7 @@ for cat_name in categories.keys():
 
 # Distância e nome da academia concorrente mais próxima
 gym_dists, gym_indices = gym_tree.query(coords_proj)
-distances["concorrente"] = gym_dists
+distances["competitor"] = gym_dists
 nearest_gym_col = [gym_names[idx] for idx in gym_indices]
 
 # ==============================================================================
@@ -231,12 +231,12 @@ GYM_PROFILES = {
         "icon": "🌊",
         "mode": "white_space",
         "weights": {
-            "transporte": {"weight": 3.0, "decay_m": 500},
-            "mercados": {"weight": 3.0, "decay_m": 500},
-            "educacao": {"weight": 2.5, "decay_m": 700},
-            "restaurantes_cafes": {"weight": 2.0, "decay_m": 500},
-            "saude": {"weight": 1.5, "decay_m": 500},
-            "parques": {"weight": 1.0, "decay_m": 600}
+            "transport": {"weight": 3.0, "decay_m": 500},
+            "markets": {"weight": 3.0, "decay_m": 500},
+            "education": {"weight": 2.5, "decay_m": 700},
+            "restaurants_and_cafes": {"weight": 2.0, "decay_m": 500},
+            "health": {"weight": 1.5, "decay_m": 500},
+            "parks": {"weight": 1.0, "decay_m": 600}
         }
     },
     "low_cost": {
@@ -246,12 +246,12 @@ GYM_PROFILES = {
         "icon": "⚡",
         "mode": "demand_pure",
         "weights": {
-            "transporte": {"weight": 4.0, "decay_m": 450},
-            "mercados": {"weight": 3.5, "decay_m": 450},
-            "restaurantes_cafes": {"weight": 2.5, "decay_m": 400},
-            "educacao": {"weight": 2.0, "decay_m": 600},
-            "saude": {"weight": 1.0, "decay_m": 500},
-            "parques": {"weight": 0.5, "decay_m": 600}
+            "transport": {"weight": 4.0, "decay_m": 450},
+            "markets": {"weight": 3.5, "decay_m": 450},
+            "restaurants_and_cafes": {"weight": 2.5, "decay_m": 400},
+            "education": {"weight": 2.0, "decay_m": 600},
+            "health": {"weight": 1.0, "decay_m": 500},
+            "parks": {"weight": 0.5, "decay_m": 600}
         }
     },
     "studio_boutique": {
@@ -261,30 +261,30 @@ GYM_PROFILES = {
         "icon": "🧘",
         "mode": "boutique",
         "weights": {
-            "parques": {"weight": 3.5, "decay_m": 500},
-            "restaurantes_cafes": {"weight": 3.0, "decay_m": 450},
-            "saude": {"weight": 2.5, "decay_m": 500},
-            "mercados": {"weight": 2.0, "decay_m": 500},
-            "transporte": {"weight": 1.5, "decay_m": 600},
-            "educacao": {"weight": 1.0, "decay_m": 700}
+            "parks": {"weight": 3.5, "decay_m": 500},
+            "restaurants_and_cafes": {"weight": 3.0, "decay_m": 450},
+            "health": {"weight": 2.5, "decay_m": 500},
+            "markets": {"weight": 2.0, "decay_m": 500},
+            "transport": {"weight": 1.5, "decay_m": 600},
+            "education": {"weight": 1.0, "decay_m": 700}
         }
     },
-    "bairro": {
+    "neighborhood": {
         "name": "Academia de Bairro",
         "description": "Proximidade residencial e atendimento a pé",
         "label": "Índice Academia de Bairro (0 a 100)",
         "icon": "🏘️",
         "mode": "neighborhood",
         "weights": {
-            "mercados": {"weight": 3.5, "decay_m": 600},
-            "educacao": {"weight": 3.0, "decay_m": 700},
-            "saude": {"weight": 2.0, "decay_m": 600},
-            "transporte": {"weight": 1.5, "decay_m": 600},
-            "parques": {"weight": 1.5, "decay_m": 600},
-            "restaurantes_cafes": {"weight": 1.0, "decay_m": 600}
+            "markets": {"weight": 3.5, "decay_m": 600},
+            "education": {"weight": 3.0, "decay_m": 700},
+            "health": {"weight": 2.0, "decay_m": 600},
+            "transport": {"weight": 1.5, "decay_m": 600},
+            "parks": {"weight": 1.5, "decay_m": 600},
+            "restaurants_and_cafes": {"weight": 1.0, "decay_m": 600}
         }
     },
-    "concorrencia": {
+    "competition": {
         "name": "Saturação",
         "description": "Mapeamento da pegada das academias existentes",
         "label": "Índice de Concorrência & Saturação (0 a 100)",
@@ -301,7 +301,7 @@ for p_key, p_cfg in GYM_PROFILES.items():
     
     if mode == "saturation_only":
         # Saturação: quanto mais próximo da academia existente, maior o score (100 = colado ao concorrente)
-        raw = np.exp(-distances["concorrente"] / 600.0)
+        raw = np.exp(-distances["competitor"] / 600.0)
     elif mode == "white_space":
         # Demanda ponderada x Fator de Vácuo de Concorrência
         raw_dem = np.zeros(len(hex_ids))
@@ -311,7 +311,7 @@ for p_key, p_cfg in GYM_PROFILES.items():
         
         # Fator White Space: se a academia mais próxima estiver a > 1.200m, bônus total
         # Se estiver colada (< 400m), penalidade severa por canibalização
-        saturation_factor = np.exp(-distances["concorrente"] / 700.0)
+        saturation_factor = np.exp(-distances["competitor"] / 700.0)
         white_space_multiplier = np.clip(1.0 - 0.75 * saturation_factor, 0.25, 1.0)
         raw = raw_dem * white_space_multiplier
     elif mode == "boutique":
@@ -320,7 +320,7 @@ for p_key, p_cfg in GYM_PROFILES.items():
             if cat_name in distances:
                 raw_dem += w_info["weight"] * np.exp(-distances[cat_name] / w_info["decay_m"])
         # Studios preferem certa distância de grandes redes low-cost
-        saturation_factor = np.exp(-distances["concorrente"] / 600.0)
+        saturation_factor = np.exp(-distances["competitor"] / 600.0)
         raw = raw_dem * (1.0 - 0.40 * saturation_factor)
     elif mode == "neighborhood":
         raw_dem = np.zeros(len(hex_ids))
@@ -328,7 +328,7 @@ for p_key, p_cfg in GYM_PROFILES.items():
             if cat_name in distances:
                 raw_dem += w_info["weight"] * np.exp(-distances[cat_name] / w_info["decay_m"])
         # Bairros precisam ter concorrência a mais de 800m
-        saturation_factor = np.exp(-distances["concorrente"] / 800.0)
+        saturation_factor = np.exp(-distances["competitor"] / 800.0)
         raw = raw_dem * (1.0 - 0.60 * saturation_factor)
     else: # low_cost
         raw = np.zeros(len(hex_ids))
@@ -355,12 +355,13 @@ h3_payload = {
     "cells": hex_ids,
     "scores": {k: [round(float(v), 1) for v in scores] for k, scores in scores_by_profile.items()},
     "dists": {
-        "concorrente": [int(d) for d in distances["concorrente"]],
-        "transporte": [int(d) for d in distances["transporte"]],
-        "mercados": [int(d) for d in distances["mercados"]],
-        "parques": [int(d) for d in distances["parques"]],
-        "educacao": [int(d) for d in distances["educacao"]],
-        "restaurantes": [int(d) for d in distances["restaurantes_cafes"]],
+        "competitor": [int(d) for d in distances["competitor"]],
+        "transport": [int(d) for d in distances["transport"]],
+        "markets": [int(d) for d in distances["markets"]],
+        "parks": [int(d) for d in distances["parks"]],
+        "education": [int(d) for d in distances["education"]],
+        "restaurants_and_cafes": [int(d) for d in distances["restaurants_and_cafes"]],
+        "health": [int(d) for d in distances["health"]],
     },
     "nearest_gym": [int(idx) for idx in gym_indices],
     "gym_names": gym_names,
@@ -748,7 +749,7 @@ window.addEventListener('load', function() {{
             var cellId = window.H3_DATA.cells[cellIdx];
             var profileDesc = profileDescriptions[currentProfile];
             var score = window.H3_DATA.scores[currentProfile][cellIdx];
-            var distConc = window.H3_DATA.dists.concorrente[cellIdx];
+            var distConc = window.H3_DATA.dists.competitor[cellIdx];
             var scoreWs = window.H3_DATA.scores['white_space'][cellIdx];
 
             var statusMercado = "⚪ Baixa Densidade / Periférico";
@@ -767,17 +768,17 @@ window.addEventListener('load', function() {{
             }};
 
             var table = '<table>' +
-                '<tr><th>H3 Hex ID:</th><td><code>' + cellId + '</code></td></tr>' +
                 '<tr><th>Perfil Analisado:</th><td>' + profileDesc + '</td></tr>' +
                 '<tr><th>Score Potencial (0-100):</th><td><b>' + (typeof score === 'number' ? score.toFixed(1) : score) + '</b></td></tr>' +
                 '<tr><th>Diagnóstico de Mercado:</th><td>' + statusMercado + '</td></tr>' +
                 '<tr><th>Academia Mais Próxima:</th><td><b>' + gymName + '</b></td></tr>' +
                 '<tr><th>Dist. Concorrente:</th><td>' + formatDist(distConc) + '</td></tr>' +
-                '<tr><th>Dist. Transporte Público:</th><td>' + formatDist(window.H3_DATA.dists.transporte[cellIdx]) + '</td></tr>' +
-                '<tr><th>Dist. Mercados / Varejo:</th><td>' + formatDist(window.H3_DATA.dists.mercados[cellIdx]) + '</td></tr>' +
-                '<tr><th>Dist. Parques / Áreas Verdes:</th><td>' + formatDist(window.H3_DATA.dists.parques[cellIdx]) + '</td></tr>' +
-                '<tr><th>Dist. Escolas / Faculdades:</th><td>' + formatDist(window.H3_DATA.dists.educacao[cellIdx]) + '</td></tr>' +
-                '<tr><th>Dist. Restaurantes / Cafés:</th><td>' + formatDist(window.H3_DATA.dists.restaurantes[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Transporte Público:</th><td>' + formatDist(window.H3_DATA.dists.transport[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Mercados / Varejo:</th><td>' + formatDist(window.H3_DATA.dists.markets[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Parques / Áreas Verdes:</th><td>' + formatDist(window.H3_DATA.dists.parks[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Escolas / Faculdades:</th><td>' + formatDist(window.H3_DATA.dists.education[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Restaurantes / Cafés:</th><td>' + formatDist(window.H3_DATA.dists.restaurants_and_cafes[cellIdx]) + '</td></tr>' +
+                '<tr><th>Dist. Saúde / Clínicas:</th><td>' + formatDist(window.H3_DATA.dists.health[cellIdx]) + '</td></tr>' +
                 '</table>';
             return table;
         }}
