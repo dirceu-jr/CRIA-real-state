@@ -376,7 +376,7 @@ center_lat, center_lon = polygon_wgs84.centroid.y, polygon_wgs84.centroid.x
 
 m = folium.Map(
     location=[center_lat, center_lon],
-    zoom_start=14,
+    zoom_start=13,
     tiles=None,
     zoom_control="bottomleft",
     prefer_canvas=True
@@ -437,7 +437,7 @@ profile_buttons_html = "".join([
 
 ui_html = f"""
 <div class="cria-top-container">
-  <div class="map-city-header">Campo Largo, PR</div>
+  <div class="map-city-header">Onde abrir uma academia em Campo Largo, PR</div>
   
   <div class="cria-profile-nav" id="cria-profile-nav">
     {profile_buttons_html}
@@ -445,7 +445,7 @@ ui_html = f"""
 
   <div class="map-opacity-control" id="map-opacity-control">
     <label for="opacity-range" class="opacity-label">
-      <span>Opacidade H3:</span>
+      <span>Opacidade:</span>
       <span id="opacity-val">60%</span>
     </label>
     <input type="range" id="opacity-range" min="0" max="100" value="60" step="5">
@@ -690,7 +690,32 @@ ui_html = f"""
         padding: 3px 12px;
     }}
     .leaflet-top.leaflet-right {{
-        margin-top: 120px;
+        left: 0;
+        right: 0;
+        width: 100%;
+        margin-top: 116px;
+        display: flex;
+        justify-content: center;
+        pointer-events: none;
+    }}
+    .legend.leaflet-control {{
+        float: none !important;
+        margin: 0 !important;
+        transform-origin: center top;
+        transform: scale(0.9);
+        pointer-events: auto;
+    }}
+}}
+
+@media (max-width: 480px) {{
+    .legend.leaflet-control {{
+        transform: scale(0.82);
+    }}
+}}
+
+@media (max-width: 380px) {{
+    .legend.leaflet-control {{
+        transform: scale(0.74);
     }}
 }}
 </style>

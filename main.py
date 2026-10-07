@@ -320,7 +320,7 @@ json_data_str = json.dumps(h3_payload, separators=(',', ':'), ensure_ascii=False
 centroid_wgs84 = boundary_gdf.to_crs(4326).geometry.iloc[0].centroid
 m = folium.Map(
     location=[centroid_wgs84.y, centroid_wgs84.x],
-    zoom_start=14,
+    zoom_start=13,
     tiles=None,
     zoom_control="bottomleft",
     prefer_canvas=True
@@ -375,9 +375,18 @@ category_meta_js = json.dumps(CATEGORY_METADATA, ensure_ascii=False)
 
 ui_html = f"""
 <div class="cria-top-container">
-  <div class="map-city-header">Campo Largo, PR</div>
+  <div class="map-city-header">Onde morar em Campo Largo, PR</div>
+  
   <div class="cria-profile-nav" id="cria-profile-nav">
     {profile_buttons_html}
+  </div>
+
+  <div class="map-opacity-control" id="map-opacity-control">
+    <label for="opacity-range" class="opacity-label">
+      <span>Opacidade:</span>
+      <span id="opacity-val">60%</span>
+    </label>
+    <input type="range" id="opacity-range" min="0" max="100" value="60" step="5">
   </div>
 </div>
 
@@ -459,6 +468,63 @@ ui_html = f"""
 
 .profile-tab .tab-icon {{
     font-size: 13px;
+}}
+
+.map-opacity-control {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 4px 14px;
+    border-radius: 20px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    pointer-events: auto;
+    user-select: none;
+}}
+
+.opacity-label {{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}}
+
+.opacity-label span#opacity-val {{
+    color: #0f172a;
+    font-weight: 700;
+}}
+
+#opacity-range {{
+    -webkit-appearance: none;
+    appearance: none;
+    width: 120px;
+    height: 5px;
+    border-radius: 5px;
+    background: #e2e8f0;
+    outline: none;
+    cursor: pointer;
+}}
+
+#opacity-range::-webkit-slider-thumb {{
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #0f172a;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    transition: transform 0.15s ease;
+}}
+
+#opacity-range::-webkit-slider-thumb:hover {{
+    transform: scale(1.15);
 }}
 
 /* Tooltip Customizado */
@@ -555,11 +621,14 @@ ui_html = f"""
         padding: 5px 10px;
         font-size: 11px;
     }}
+    .map-opacity-control {{
+        padding: 3px 12px;
+    }}
     .leaflet-top.leaflet-right {{
         left: 0;
         right: 0;
         width: 100%;
-        margin-top: 88px;
+        margin-top: 116px;
         display: flex;
         justify-content: center;
         pointer-events: none;
@@ -581,7 +650,7 @@ ui_html = f"""
 
 @media (max-width: 380px) {{
     .legend.leaflet-control {{
-        transform: scale(0.75);
+        transform: scale(0.74);
     }}
 }}
 </style>
@@ -614,6 +683,7 @@ window.addEventListener('load', function() {{
 
         var colormapFn = colormapObj.color;
         var currentProfile = '{default_profile}';
+        var currentOpacity = 0.60;
 
         var profileLabels = {profile_labels_js};
         var profileDescriptions = {profile_descs_js};
@@ -651,8 +721,8 @@ window.addEventListener('load', function() {{
                     fillColor: colormapFn(score),
                     color: "#333333",
                     weight: 1.2,
-                    opacity: 0.60,
-                    fillOpacity: 0.60
+                    opacity: currentOpacity,
+                    fillOpacity: currentOpacity
                 }});
 
                 poly.cellIdx = i;
@@ -671,7 +741,7 @@ window.addEventListener('load', function() {{
                         color: "#ffffff",
                         weight: 3,
                         opacity: 1.0,
-                        fillOpacity: 0.85
+                        fillOpacity: Math.min(1.0, currentOpacity + 0.25)
                     }});
                 }});
 
@@ -681,8 +751,8 @@ window.addEventListener('load', function() {{
                         fillColor: colormapFn(s),
                         color: "#333333",
                         weight: 1.2,
-                        opacity: 0.60,
-                        fillOpacity: 0.60
+                        opacity: currentOpacity,
+                        fillOpacity: currentOpacity
                     }});
                 }});
 
@@ -716,8 +786,8 @@ window.addEventListener('load', function() {{
                 var s = newScores[poly.cellIdx];
                 poly.setStyle({{
                     fillColor: colormapFn(s),
-                    opacity: 0.60,
-                    fillOpacity: 0.60
+                    opacity: currentOpacity,
+                    fillOpacity: currentOpacity
                 }});
             }});
 
@@ -761,18 +831,29 @@ window.addEventListener('load', function() {{
             }});
         }});
 
-        // Impede propagação de cliques para o mapa Leaflet
-        var nav = document.getElementById('cria-profile-nav');
-        if (nav) {{
-            L.DomEvent.disableClickPropagation(nav);
-            L.DomEvent.disableScrollPropagation(nav);
+        // Controle de Opacidade Slider
+        var opRange = document.getElementById('opacity-range');
+        var opVal = document.getElementById('opacity-val');
+        if (opRange && opVal) {{
+            opRange.addEventListener('input', function() {{
+                currentOpacity = parseFloat(this.value) / 100.0;
+                opVal.textContent = this.value + '%';
+                
+                h3Layer.eachLayer(function(poly) {{
+                    poly.setStyle({{
+                        opacity: currentOpacity,
+                        fillOpacity: currentOpacity
+                    }});
+                }});
+            }});
         }}
 
-        var legendBox = document.querySelector('.legend');
-        if (legendBox) {{
-            L.DomEvent.disableClickPropagation(legendBox);
-            L.DomEvent.disableScrollPropagation(legendBox);
-        }}
+        // Impede propagação de cliques para o mapa Leaflet
+        var interactiveControls = document.querySelectorAll('.cria-profile-nav, .map-opacity-control, .legend');
+        interactiveControls.forEach(function(el) {{
+            L.DomEvent.disableClickPropagation(el);
+            L.DomEvent.disableScrollPropagation(el);
+        }});
     }});
 }});
 </script>
